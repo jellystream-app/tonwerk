@@ -5,7 +5,14 @@ import { toast } from '../lib/store'
 import type { PluginInfo, PluginStage, MarketEntry } from '../lib/types'
 
 type Tab = 'Installiert' | 'Marktplatz' | 'Quellen'
-const permText = (p: string) => p === 'events' ? 'Sieht, was du hörst (Titel, Dauer, Favoriten)' : p === 'lyrics' ? 'Liefert Songtexte' : p === 'source' ? 'Liefert eigene Musikquellen' : p.startsWith('network:') ? `Darf mit ${p.slice(8)} kommunizieren` : p
+const PERM_TEXT: Record<string, string> = {
+  library: 'Liest deine Bibliothek (Titel, Alben, Künstler, Playlists)',
+  history: 'Liest deinen Hörverlauf',
+  player: 'Sieht, was gerade läuft',
+  control: 'Steuert die Wiedergabe (abspielen, pausieren, Lautstärke)',
+  audio: 'Spielt Musik aus deiner Bibliothek im Hintergrund (pausiert deine Wiedergabe währenddessen)',
+}
+const permText = (p: string) => PERM_TEXT[p] ? PERM_TEXT[p] : p === 'events' ? 'Sieht, was du hörst (Titel, Dauer, Favoriten)' : p === 'lyrics' ? 'Liefert Songtexte' : p === 'source' ? 'Liefert eigene Musikquellen' : p.startsWith('network:') ? `Darf mit ${p.slice(8)} kommunizieren` : p
 
 function Perms({ list }: { list: string[] }) {
   if (!list.length) return <div style={{ color: 'var(--sub)' }}>Keine Berechtigungen</div>

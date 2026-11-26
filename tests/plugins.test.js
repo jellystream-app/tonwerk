@@ -65,7 +65,7 @@ test('Seiten: Manifest-Regeln', () => {
     Array.from({ length: 6 }, (_, i) => ({ id: 'p' + i, title: 'x', file: 'a.html' })),
   ]) throws(() => U.parseManifest({ ...P, pages: bad }))
   throws(() => U.parseManifest({ ...P, pages: 'x' }))
-  for (const p of ['library', 'history', 'player', 'control']) assert.ok(U.parseManifest({ ...P, permissions: [p] }))
+  for (const p of ['library', 'history', 'player', 'control', 'audio']) assert.ok(U.parseManifest({ ...P, permissions: [p] }))
 })
 
 test('Seiten: Paket', () => {

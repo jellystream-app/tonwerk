@@ -23,11 +23,51 @@ export default function PluginPage({ pluginId, pageId }: { pluginId: string; pag
   const pl = usePlayer()
   const calls = useRef({ n: 0, t: 0 })
   const imgs = useRef(new Map<string, Promise<string>>())
+  // Hintergrundkanal: eigenes Audio-Element, getrennt vom Player (keine Warteschlange, keine Ereignisse im Verlauf)
+  const snd = useRef<{ a: HTMLAudioElement | null; held: boolean; fades: Map<HTMLAudioElement, number>; all: Set<HTMLAudioElement>; dead: boolean; gen: number }>({ a: null, held: false, fades: new Map(), all: new Set(), dead: false, gen: 0 })
+  const lib = useRef<{ at: number; ids: Set<string> }>({ at: 0, ids: new Set() })
 
   useEffect(() => { const f = () => api.pluginList().then(l => setP(l.find(x => x.id === pluginId) || null)).catch(() => setP(null)); f(); return window.tw.on('plugins', f) }, [pluginId])
   const page = p?.pages.find(x => x.id === pageId)
   const usable = !!p && p.enabled && !p.needsApproval && !p.error && !!page
   const allow = (perm: string) => !!p && p.permissions.includes(perm)
+
+  const level = () => { const p = getState(); return p.muted ? 0 : Math.min(1, 0.7 * Math.pow(p.volume, 1.6)) }
+  const fade = (a: HTMLAudioElement, to: number, ms: number, done?: () => void) => {
+    const f = snd.current.fades; const old = f.get(a); if (old) clearInterval(old)
+    const from = a.volume, t0 = performance.now()
+    const id = window.setInterval(() => { const k = Math.min(1, (performance.now() - t0) / ms); a.volume = Math.max(0, Math.min(1, from + (to - from) * k)); if (k >= 1) { clearInterval(id); f.delete(a); done?.() } }, 40)
+    f.set(a, id)
+  }
+  const drop = (a: HTMLAudioElement) => { const f = snd.current.fades.get(a); if (f) clearInterval(f); snd.current.fades.delete(a); snd.current.all.delete(a); a.pause(); a.removeAttribute('src'); a.load() }
+  // Wiedergabe des Benutzers wieder aufnehmen, falls wir sie angehalten haben und er inzwischen nichts anderes gestartet hat
+  const release = () => { if (snd.current.held) { snd.current.held = false; if (!getState().playing) toggle() } }
+  const soundStop = (fast = false) => {
+    snd.current.gen++
+    const a = snd.current.a; snd.current.a = null
+    if (a) { if (fast) drop(a); else fade(a, 0, 500, () => drop(a)) }
+    release()
+  }
+  const soundPlay = async (id: string, from: number) => {
+    if (!/^(jf:[0-9a-f]{32}|yt:[A-Za-z0-9_-]{11})$/i.test(id)) throw new Error('Ungültige Titel-ID')
+    if (Date.now() - lib.current.at > 60000) { const l = await api.library(); lib.current = { at: Date.now(), ids: new Set(l.tracks.map(t => t.id)) } }
+    if (!lib.current.ids.has(id)) throw new Error('Titel nicht in der Bibliothek')
+    if (snd.current.dead) throw new Error('Seite wurde verlassen')
+    const gen = ++snd.current.gen
+    if (!snd.current.a && getState().playing) { toggle(); snd.current.held = true }
+    const a = new Audio(); a.preload = 'auto'; a.volume = 0; snd.current.all.add(a); a.src = `tw://audio/${encodeURIComponent(id)}`
+    await new Promise<void>((res, rej) => {
+      const to = setTimeout(() => rej(new Error('Titel konnte nicht geladen werden')), 15000)
+      a.addEventListener('error', () => { clearTimeout(to); rej(new Error('Titel konnte nicht abgespielt werden')) }, { once: true })
+      a.addEventListener('loadedmetadata', () => { if (from > 0 && Number.isFinite(a.duration)) a.currentTime = Math.min(from, Math.max(0, a.duration - 12)) }, { once: true })
+      a.addEventListener('playing', () => { clearTimeout(to); res() }, { once: true })
+      a.play().catch(e => { clearTimeout(to); rej(e) })
+    }).catch(e => { drop(a); if (!snd.current.a) release(); throw e })
+    if (snd.current.dead || gen !== snd.current.gen) { drop(a); if (snd.current.dead) throw new Error('Seite wurde verlassen'); return }   // inzwischen gestoppt oder durch einen neueren Titel ersetzt
+    const old = snd.current.a; snd.current.a = a
+    if (old) fade(old, 0, 700, () => drop(old))
+    fade(a, level(), 900)
+  }
 
   const post = (v: Record<string, unknown>) => { const w = frame.current?.contentWindow; if (w) w.postMessage({ tw: 1, ...v }, '*') }
 
@@ -66,6 +106,8 @@ export default function PluginPage({ pluginId, pageId }: { pluginId: string; pag
             }
             return reply(true, await pr)
           }
+          case 'sound.play': { need('audio'); await soundPlay(String(a[0]), Math.max(0, Number(a[1]) || 0)); return reply(true, true) }
+          case 'sound.stop': need('audio'); soundStop(); return reply(true, true)
           case 'control.toggle': need('control'); toggle(); return reply(true, true)
           case 'control.next': need('control'); next(); return reply(true, true)
           case 'control.previous': need('control'); previous(); return reply(true, true)
@@ -79,6 +121,9 @@ export default function PluginPage({ pluginId, pageId }: { pluginId: string; pag
     return () => window.removeEventListener('message', on)
   }, [usable, pluginId, p]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { snd.current.dead = false; return () => { const s = snd.current; s.dead = true; s.gen++; for (const id of s.fades.values()) clearInterval(id); s.fades.clear(); for (const a of [...s.all]) { a.pause(); a.removeAttribute('src'); a.load() } s.all.clear(); s.a = null; if (s.held) { s.held = false; if (!getState().playing) toggle() } } }, [])
+  useEffect(() => { const a = snd.current.a; if (a && !snd.current.fades.has(a)) a.volume = level() }, [pl.volume, pl.muted]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (pl.playing && snd.current.a) { snd.current.held = false; soundStop() } }, [pl.playing]) // eslint-disable-line react-hooks/exhaustive-deps
   // Wiedergabestatus und Theme an die Seite schieben
   useEffect(() => { if (usable && allow('player')) post({ push: 'player', value: snapshot() }) }, [usable, pl.playing, pl.idx, pl.volume, pl.muted, pl.shuffle, pl.repeat]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!usable || !allow('player')) return; const t = setInterval(() => post({ push: 'player', value: snapshot() }), 1000); return () => clearInterval(t) }, [usable]) // eslint-disable-line react-hooks/exhaustive-deps

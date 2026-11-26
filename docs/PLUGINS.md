@@ -74,6 +74,7 @@ Ein Plugin kann nur, was der Benutzer bei der Installation bestätigt hat.
 | `history` | Seiten: `tw.history()` liest den Hörverlauf |
 | `player` | Seiten: Wiedergabestatus lesen |
 | `control` | Seiten: Wiedergabe steuern (abspielen, pausieren, Lautstärke …) |
+| `audio` | Seiten: `tw.sound` spielt Musik aus der Bibliothek im Hintergrund, ohne Warteschlange und Verlauf zu verändern |
 | `network:<host>` | `tw.fetch(...)` zu diesem Host und seinen Subdomains |
 
 `<host>` ist ein Domainname wie `lrclib.net`. IP-Adressen, Platzhalter (`*.com`) und Namen ohne Endung (`localhost`) werden abgelehnt.
@@ -123,6 +124,7 @@ Auf einer Seite gibt es das Objekt `tw`. Jeder Aufruf geht an Tonwerk und liefer
 | `tw.player.on(fn)` | `player` | `fn(zustand)` bei Änderungen, mindestens einmal pro Sekunde |
 | `tw.control.play(id)`, `.queue(id)`, `.playNext(id)` | `control` | Titel aus der Bibliothek abspielen oder einreihen |
 | `tw.control.toggle()`, `.next()`, `.previous()`, `.seek(sek)`, `.volume(0..1)` | `control` | Wiedergabe steuern |
+| `tw.sound.play(id, { from })`, `tw.sound.stop()` | `audio` | Hintergrundmusik: spielt einen Titel aus der Bibliothek (`id` aus `tw.library()`, `from` = Startsekunde) auf einem eigenen Kanal. Die Wiedergabe des Benutzers wird angehalten und beim Beenden oder Verlassen der Seite fortgesetzt. Warteschlange und Hörverlauf bleiben unberührt. Ein neuer Titel blendet über, die Lautstärke folgt der des Players |
 | `tw.fetch(url, optionen)` | `network:<host>` | wie bei Hintergrund-Skripten |
 | `tw.storage.get/set/remove/keys` | – | eigener Speicher des Plugins, JSON, höchstens 1 MB, bleibt über Neustarts erhalten, wird beim Entfernen des Plugins gelöscht |
 | `tw.save(name, text)` | – | öffnet den Speichern-Dialog des Systems. Das Plugin sieht den Pfad nie. Höchstens 5 MB, alle 2 Sekunden einmal |

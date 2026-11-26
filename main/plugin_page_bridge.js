@@ -62,6 +62,12 @@
     }),
     // Datei speichern: der Benutzer wählt Ziel im Systemdialog, die Seite sieht den Pfad nie (höchstens 5 MB Text)
     save: (name, text) => call('save', String(name), String(text)),
+    // Hintergrundmusik (Berechtigung "audio"): spielt einen Titel aus der Bibliothek auf einem eigenen Kanal. Die Wiedergabe des Benutzers wird pausiert
+    // und beim Beenden fortgesetzt, Warteschlange und Hörverlauf bleiben unberührt. from = Startsekunde. Wechsel zwischen Titeln blendet über.
+    sound: Object.freeze({
+      play: (id, opts) => call('sound.play', String(id), Math.max(0, Number((opts || {}).from) || 0)),
+      stop: () => call('sound.stop'),
+    }),
     // eigener Speicher des Plugins (bis 1 MB), bleibt über Neustarts erhalten
     storage: Object.freeze({
       get: key => call('storage.get', String(key)),
