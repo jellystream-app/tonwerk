@@ -1,0 +1,10 @@
+.env
+node_modules
+dist
+release
+*.db
+web/dist
+shots/
+ref/
+*.twplugin
+.DS_Store

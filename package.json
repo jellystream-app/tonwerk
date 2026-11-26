@@ -1,0 +1,63 @@
+{
+  "name": "tonwerk",
+  "productName": "Tonwerk",
+  "version": "1.0.0",
+  "description": "Tonwerk – Desktop-Musikplayer (Jellyfin + YouTube Music)",
+  "main": "main/index.js",
+  "author": "Jason",
+  "license": "MIT",
+  "scripts": {
+    "web:build": "npm --prefix web run build",
+    "start": "electron .",
+    "dev": "electron .",
+    "dist": "npm run web:build && electron-builder --linux AppImage",
+    "test": "node --test \"tests/*.test.js\""
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.tonwerk.desktop",
+    "productName": "Tonwerk",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main/**",
+      "web/dist/**",
+      "build/icon.png",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Audio",
+      "icon": "build/icon.png",
+      "executableArgs": [
+        "--no-sandbox"
+      ]
+    },
+    "asar": true,
+    "asarUnpack": [
+      "main/*.py"
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "electronVersion": "45.5.0",
+    "npmRebuild": false,
+    "publish": null
+  },
+  "desktopName": "tonwerk.desktop",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jellystream-app/tonwerk.git"
+  },
+  "homepage": "https://github.com/jellystream-app/tonwerk",
+  "bugs": {
+    "url": "https://github.com/jellystream-app/tonwerk/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

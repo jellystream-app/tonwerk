@@ -1,0 +1,92 @@
+# Tonwerk
+
+Desktop-Musikplayer für Linux (Electron, React). Spielt deine Jellyfin-Bibliothek und YouTube Music in einer Oberfläche, mit Playlists, Smart-Playlists, Songtexten, Equalizer, Spotify-Import und Plugins.
+
+Tonwerk ist ein Client. Es bringt keine Musik mit. Du brauchst einen eigenen [Jellyfin](https://jellyfin.org)-Server für die Bibliothek. YouTube-Suche und -Wiedergabe funktionieren ohne Konto.
+
+## Funktionen
+
+- Bibliothek aus Jellyfin: Alben, Künstler, Playlists, Favoriten, Wiedergabeverlauf
+- YouTube Music: Suche, Wiedergabe, Künstlerseiten mit Hörerzahlen und Aufrufzahlen
+- Playlists, die Jellyfin- und YouTube-Titel mischen, in der Reihenfolge, die du festlegst
+- Smart-Playlists aus Regeln (zum Beispiel „Favoriten, die ich 90 Tage nicht gehört habe“), mit Cover aus den Titeln oder eigenem Bild
+- Import von Spotify-Playlists und Lieblingssongs (CSV von Exportify oder der offizielle Datenexport)
+- Warteschlange mit Drag and Drop, Überblenden, Gapless-Vorladen, 10-Band-Equalizer, Tempo, Einschlaf-Timer
+- Songtexte, auch synchronisiert, Vollbild-Player
+- Kommandopalette (Strg+K), Rechtsklick-Menüs, Mehrfachauswahl
+- Looks: Aurora, Graphit, OLED, Hell, Akzentfarbe aus dem Cover
+- Plugins und Themes ([Anleitung](docs/PLUGINS.md), [Marktplatz](docs/MARKETPLACE.md))
+
+## Installieren
+
+Voraussetzungen: Node.js 22 oder neuer, Python 3, `ffmpeg`, `yt-dlp`.
+
+```
+pip install ytmusicapi mutagen
+npm install
+npm --prefix web install
+npm run web:build
+npm start
+```
+
+AppImage bauen: `npm run dist` (Ergebnis in `dist/`).
+
+Beim ersten Start führt ein Assistent durch drei Schritte: Server, Anmeldung, Speicherziel. Das Passwort wird nicht gespeichert, nur der Zugriffsschlüssel von Jellyfin.
+
+## Downloads
+
+Tonwerk kann YouTube-Titel herunterladen (nur Audio, mit `yt-dlp`), mit Tags und Cover versehen und in deine Bibliothek legen. Speicherziele:
+
+| Ziel | Beschreibung |
+|---|---|
+| Lokaler Musikordner | Standard `~/Musik/Tonwerk` |
+| Ordner | beliebiger Ordner, zum Beispiel ein eingebundener Server |
+| Server per SSH | Datei wird per SSH auf einen Server geschrieben |
+| rsync | über die Datei `.env`, siehe unten |
+
+Danach stößt Tonwerk einen Jellyfin-Scan an und prüft, ob der Titel angekommen ist.
+
+**Rechtlicher Hinweis:** Lade nur Material herunter, zu dem du berechtigt bist (eigene Aufnahmen, freie Lizenzen, erlaubte Nutzung). Das Herunterladen von Inhalten kann gegen die Nutzungsbedingungen von YouTube und gegen das Urheberrecht deines Landes verstoßen. Die Verantwortung liegt bei dir. Die Download-Funktion lässt sich unter Einstellungen → Downloads auf „Keine Downloads“ stellen.
+
+## Konfiguration
+
+Alles lässt sich in der Oberfläche einstellen. Zusätzlich liest Tonwerk die Datei `~/.config/tonwerk/.env` (Rechte `600`):
+
+| Variable | Bedeutung |
+|---|---|
+| `JELLYFIN_URL`, `JELLYFIN_TOKEN`, `JELLYFIN_USERID` | Zugang zu Jellyfin (setzt der Assistent) |
+| `TONWERK_SYNC_BACKEND` | `local`, `dir`, `ssh`, `rsync` oder leer |
+| `TONWERK_MUSIC_DIR` | Ordner für `local` |
+| `TONWERK_SYNC_DIR` | Ordner für `dir` |
+| `TONWERK_SYNC_HOST`, `TONWERK_SYNC_KEY`, `TONWERK_SYNC_REMOTE_DIR` | für `ssh` |
+| `TONWERK_SYNC_TARGET` | für `rsync`, zum Beispiel `nutzer@host:/pfad/` |
+| `TONWERK_JF_LAN` | schnelle Adresse im Heimnetz, falls vorhanden |
+| `TONWERK_YT_COOKIES` | Browser für YouTube-Likes, zum Beispiel `firefox` |
+| `TONWERK_YTDLP` | Pfad zu `yt-dlp`, falls nicht im `PATH` |
+| `TONWERK_DATA` | anderer Datenordner statt `~/.config/tonwerk` |
+
+Prozess-Umgebungsvariablen haben Vorrang vor der Datei.
+
+## Plugins
+
+Plugins laufen abgeschottet und bekommen nur Rechte, die du bei der Installation bestätigst. Wie man eigene schreibt, steht in [docs/PLUGINS.md](docs/PLUGINS.md). Beispiele liegen in `examples/plugins/`.
+
+## Entwicklung
+
+```
+npm --prefix web run dev                      # Oberfläche mit HMR, dazu TONWERK_DEV=http://localhost:5173 npm start
+node scripts/twplugin.js new <id>             # Plugin-Gerüst
+npm test                                      # Tests für Plugin-Sicherheit und Spotify-Abgleich
+```
+
+`scripts/cdp.mjs` ist eine Hilfe zum Prüfen der laufenden App über den Debug-Port (`electron . --remote-debugging-port=9333`).
+
+## Datenschutz
+
+Tonwerk sendet nichts an den Entwickler und enthält keine Telemetrie. Es spricht mit deinem Jellyfin-Server, mit YouTube Music und den Google-Servern dahinter (Suche, Wiedergabe, Künstlerseiten, Bilder; über `ytmusicapi` und `yt-dlp`) und mit `lrclib.net` für Songtexte, jeweils nur, wenn du die Funktion nutzt. Plugins können zusätzlich zu den Hosts sprechen, die du bei der Installation bestätigst.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE). Tonwerk ruft `yt-dlp` (Unlicense), `ytmusicapi` (MIT) und `mutagen` (GPL-2.0 oder neuer) als eigene Programme beziehungsweise Python-Pakete auf und liefert sie nicht mit.
+
+Tonwerk ist nicht mit Spotify, YouTube, Google oder Jellyfin verbunden.
