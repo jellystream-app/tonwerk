@@ -25,6 +25,6 @@ declare global { interface Window { tw: { call: <T = any>(n: string, ...a: any[]
 
 export interface PluginInfo { id: string; name: string; version: string; description: string; author: string; license: string; homepage: string; permissions: string[]
   settings: { key: string; label: string; type: 'text' | 'password' | 'toggle' | 'select'; options?: string[]; default?: unknown }[]; values: Record<string, unknown>
-  enabled: boolean; running: boolean; needsApproval: boolean; theme: boolean; source: string; error: string }
+  enabled: boolean; running: boolean; needsApproval: boolean; theme: boolean; pages: { id: string; title: string; file: string }[]; source: string; error: string }
 export interface PluginStage { token: string; manifest: { id: string; name: string; version: string; description: string; author: string; license: string; permissions: string[] }; sha256: string; origin: string; installedVersion: string; files: number }
 export interface MarketEntry { id: string; name: string; version: string; description: string; author: string; permissions: string[]; download: string; sha256: string; registry: string; installed: string }

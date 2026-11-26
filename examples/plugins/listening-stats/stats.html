@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hörstatistik</title>
+<style>
+  /* Die Variablen kommen von Tonwerk und folgen dem gewählten Look. */
+  body { margin: 0; padding: 24px 28px 48px; background: var(--panel, #111); color: var(--text, #fff); font-family: var(--font, system-ui, sans-serif); font-size: 14px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -.03em; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  .sub { color: var(--sub, #aaa); }
+  .grid { display: flex; gap: 32px; flex-wrap: wrap; margin: 18px 0 0; }
+  .grid b { display: block; font-size: 30px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  table { width: 100%; max-width: 760px; border-collapse: collapse; }
+  td { padding: 7px 0; border-bottom: 1px solid var(--line, #333); }
+  td.n { width: 28px; color: var(--dim, #888); font-variant-numeric: tabular-nums; }
+  td.r { text-align: right; color: var(--sub, #aaa); font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--accent, #3df5a7); border-radius: 3px; }
+  select, button { background: var(--card, #222); color: var(--text, #fff); border: 1px solid var(--line, #333); border-radius: 6px; padding: 6px 10px; font: inherit; }
+</style>
+</head>
+<body>
+  <h1>Hörstatistik</h1>
+  <div class="sub">Aus deinem lokalen Hörverlauf. Nichts verlässt den Rechner.</div>
+  <p><select id="range" aria-label="Zeitraum"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="365">1 Jahr</option><option value="0">Alles</option></select>
+     <button id="export">Als CSV speichern</button></p>
+  <div class="grid" id="sums"></div>
+  <h2>Titel</h2><table id="tracks"></table>
+  <h2>Künstler</h2><table id="artists"></table>
+<script>
+(async () => {
+  await tw.ready
+  const lib = await tw.library()
+  const byId = new Map(lib.tracks.map(t => [t.id, t]))
+  const events = await tw.history({ limit: 50000 })
+  const fmt = new Intl.NumberFormat('de-DE')
+  let rows = []
+
+  function render() {
+    const days = Number(document.getElementById('range').value)
+    const since = days ? Date.now() - days * 86400000 : 0
+    const plays = events.filter(e => e.type === 'complete' && e.ts >= since)
+    const skips = events.filter(e => e.type === 'skip' && e.ts >= since).length
+    const byT = new Map(), byA = new Map()
+    let secs = 0
+    for (const e of plays) {
+      byT.set(e.tid, (byT.get(e.tid) || 0) + 1)
+      byA.set(e.artist || '?', (byA.get(e.artist || '?') || 0) + 1)
+      secs += (byId.get(e.tid) || {}).duration || e.dur || 0
+    }
+    document.getElementById('sums').innerHTML =
+      `<div><b>${fmt.format(plays.length)}</b><span class="sub">Wiedergaben</span></div>` +
+      `<div><b>${fmt.format(Math.round(secs / 3600))} h</b><span class="sub">Hörzeit</span></div>` +
+      `<div><b>${fmt.format(skips)}</b><span class="sub">Übersprungen</span></div>` +
+      `<div><b>${fmt.format(byT.size)}</b><span class="sub">verschiedene Titel</span></div>`
+    const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n)
+    const max = Math.max(1, ...[...byT.values()])
+    rows = top(byT, 10).map(([id, c]) => { const t = byId.get(id); return { title: t ? t.title : id, artist: t ? t.artist : '', plays: c } })
+    document.getElementById('tracks').innerHTML = rows.map((r, i) =>
+      `<tr><td class="n">${i + 1}</td><td>${esc(r.title)}<div class="sub">${esc(r.artist)}</div></td><td style="width:30%"><div class="bar" style="width:${r.plays / max * 100}%"></div></td><td class="r">${r.plays}</td></tr>`).join('') || '<tr><td class="sub">Noch keine Wiedergaben in diesem Zeitraum.</td></tr>'
+    document.getElementById('artists').innerHTML = top(byA, 10).map(([a, c], i) =>
+      `<tr><td class="n">${i + 1}</td><td>${esc(a)}</td><td class="r">${c}</td></tr>`).join('')
+  }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  document.getElementById('range').onchange = render
+  document.getElementById('export').onclick = () => tw.save('hoerstatistik.csv', 'Titel;Künstler;Wiedergaben\n' + rows.map(r => [r.title, r.artist, r.plays].map(x => '"' + String(x).replace(/"/g, '""') + '"').join(';')).join('\n'))
+  render()
+})()
+</script>
+</body>
+</html>

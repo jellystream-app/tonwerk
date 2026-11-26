@@ -8,13 +8,13 @@ const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 
-const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.html': 'text/html' }
+const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.html': 'text/html', '.md': 'text/plain', '.txt': 'text/plain' }
 
 const { util: U } = require('./plugins_util')
 const { API, ID_RE, ALLOWED_EXT, readPackage, parseManifest, cleanCss, checkUrl, guardedFetch } = U
 
 // ---------- Manager ----------
-module.exports = function create({ store, dataDir, getWin, notifyUI }) {
+module.exports = function create({ store, dataDir, getWin, notifyUI, getLibrary, getHistory }) {
   const DIR = path.join(dataDir, 'plugins'); fs.mkdirSync(DIR, { recursive: true })
   const wins = new Map()   // id -> { win, ready, crashes, source }
   const byWc = new Map()   // webContents.id -> id
@@ -94,6 +94,97 @@ module.exports = function create({ store, dataDir, getWin, notifyUI }) {
     try { return await guardedFetch(granted(p), String(url), opts || {}) } catch (x) { log(id, 'error', `tw.fetch: ${x.message}`); return { err: x.message } }
   })
 
+  // ----- Eigener Speicher je Plugin (bis 1 MB, JSON) -----
+  const STORE_MAX = 1024 * 1024
+  const dataKey = id => 'pluginData:' + id
+  function storageOp(id, op, key, value) {
+    const d = store.kv(dataKey(id), {})
+    if (op === 'keys') return Object.keys(d)
+    key = String(key == null ? '' : key); if (!key || key.length > 200) throw new Error('Schlüssel ungültig (1 bis 200 Zeichen)')
+    if (op === 'get') return Object.prototype.hasOwnProperty.call(d, key) ? d[key] : null
+    if (op === 'remove') { delete d[key]; store.setKv(dataKey(id), d); return true }
+    if (op === 'set') {
+      let json; try { json = JSON.stringify(value) } catch { throw new Error('Wert ist nicht als JSON speicherbar') }
+      if (json === undefined) throw new Error('Wert ist nicht als JSON speicherbar')
+      const next = { ...d, [key]: JSON.parse(json) }
+      if (JSON.stringify(next).length > STORE_MAX) throw new Error('Speicher des Plugins ist voll (höchstens 1 MB)')
+      store.setKv(dataKey(id), next); return true
+    }
+    throw new Error('Unbekannte Speicheraktion')
+  }
+
+  const saveAt = new Map()
+  // ----- Plugin-Seiten: eigene HTML-Seiten im abgeschotteten Rahmen -----
+  const pageCsp = id => { const o = `twplugin://${id}`; return `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' ${o}; style-src 'unsafe-inline' ${o}; img-src data: blob: ${o} tw://img; font-src data: ${o}; media-src data: blob: ${o}; connect-src ${o}; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'` }
+  const inject = (html, tag) => {
+    for (const re of [/<head[^>]*>/i, /<html[^>]*>/i, /<!doctype[^>]*>/i]) { const m = re.exec(html); if (m) return html.slice(0, m.index + m[0].length) + tag + html.slice(m.index + m[0].length) }
+    return tag + html
+  }
+  function servePage(req) {
+    const u = new URL(req.url); const id = u.hostname
+    const p = ID_RE.test(id) ? find(id) : null
+    const no = code => new Response('nicht verfügbar', { status: code })
+    if (!p || p.error || !enabled()[id] || !complete(p)) return no(404)
+    const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '')
+    const hdr = ct => ({ 'Content-Type': ct, 'Content-Security-Policy': pageCsp(id), 'X-Content-Type-Options': 'nosniff', 'X-DNS-Prefetch-Control': 'off', 'Referrer-Policy': 'no-referrer', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' })
+    if (rel === '__bridge.js') return new Response(fs.readFileSync(path.join(__dirname, 'plugin_page_bridge.js')), { headers: hdr('text/javascript; charset=utf-8') })
+    if (!rel || rel.split('/').some(x => x.startsWith('__') || x.startsWith('.'))) return no(404)
+    const f = path.resolve(p.dir, rel)
+    if (!f.startsWith(p.dir + path.sep) || !ALLOWED_EXT.has(path.extname(f))) return no(404)
+    let real; try { real = fs.realpathSync(f); if (!fs.statSync(real).isFile()) return no(404) } catch { return no(404) }
+    if (!real.startsWith(fs.realpathSync(p.dir) + path.sep)) return no(404)
+    const ext = path.extname(f)
+    if (ext === '.html') return new Response(inject(fs.readFileSync(real, 'utf8'), `<script src="twplugin://${id}/__bridge.js"></script>`), { headers: hdr('text/html; charset=utf-8') })
+    return new Response(fs.readFileSync(real), { headers: hdr((MIME[ext] || 'text/plain') + (ext === '.svg' ? '' : '; charset=utf-8')) })
+  }
+  // Anfragen der Seite an die App (nur aus der Hauptoberfläche, nie aus Plugin-Fenstern oder Rahmen)
+  async function pageCall(id, method, args) {
+    const p = ID_RE.test(String(id)) ? find(id) : null
+    if (!p || p.error || !enabled()[p.id] || !complete(p)) throw new Error('Plugin ist nicht aktiv')
+    const g = granted(p), need = perm => { if (!g.includes(perm)) throw new Error(`Berechtigung „${perm}“ fehlt im Plugin`) }
+    const a = Array.isArray(args) ? args : []
+    switch (method) {
+      case 'hello': return { permissions: p.permissions, settings: settingsOf(p) }
+      case 'library': need('library'); return getLibrary()
+      case 'history': { need('history'); const o = a[0] || {}; const since = Number(o.since) || 0, limit = Math.min(50000, Math.max(1, Number(o.limit) || 20000)); return getHistory().filter(e => e.ts >= since).slice(-limit) }
+      case 'fetch': return guardedFetch(g, String(a[0]), a[1] || {})
+      case 'storage.get': return storageOp(p.id, 'get', a[0])
+      case 'storage.set': return storageOp(p.id, 'set', a[0], a[1])
+      case 'storage.remove': return storageOp(p.id, 'remove', a[0])
+      case 'storage.keys': return storageOp(p.id, 'keys')
+      case 'save': {
+        if (Date.now() - (saveAt.get(p.id) || 0) < 2000) throw new Error('Zu viele Speicheranfragen, bitte kurz warten')
+        saveAt.set(p.id, Date.now()) // Der Benutzer wählt Ziel und Namen im Systemdialog, das Plugin sieht den Pfad nie
+        const name = String(a[0] || 'export.txt').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 100) || 'export.txt'
+        const text = String(a[1] == null ? '' : a[1]); if (text.length > 5 * 1024 * 1024) throw new Error('Datei ist zu groß (höchstens 5 MB)')
+        const r = await dialog.showSaveDialog(getWin(), { title: `${p.name}: Datei speichern`, defaultPath: name })
+        if (r.canceled || !r.filePath) return false
+        fs.writeFileSync(r.filePath, text, 'utf8'); return true
+      }
+      case 'log': log(p.id, 'info', String(a[0])); return true
+      default: throw new Error('Unbekannte Methode')
+    }
+  }
+  ipcMain.handle('pluginPageCall', async (e, id, method, args) => {
+    if (!getWin() || e.sender !== getWin().webContents || e.senderFrame !== e.sender.mainFrame) return { err: 'nicht erlaubt' }
+    try { return { ok: await pageCall(id, method, args) } } catch (x) { return { err: x.message } }
+  })
+  ipcMain.handle('plugin:storage', (e, op, key, value) => { const id = who(e); if (!id) return { err: 'Unbekanntes Plugin' }; try { return { ok: storageOp(id, op, key, value) } } catch (x) { return { err: x.message } } })
+
+  // Schutz der Seiten im Hauptfenster: kein Navigieren der Rahmen ins Netz, keine Berechtigungsanfragen aus Rahmen
+  function guardWindow() {
+    const win = getWin(); if (!win) return
+    win.webContents.on('will-frame-navigate', e => {
+      if (e.isMainFrame || e.isSameDocument) return
+      let ok = false
+      try { const to = new URL(e.url); const cur = e.frame && e.frame.url && e.frame.url !== 'about:blank' ? new URL(e.frame.url) : null; ok = to.protocol === 'twplugin:' && (!cur || (cur.protocol === 'twplugin:' && cur.host === to.host)) } catch { ok = false }
+      if (!ok) { e.preventDefault(); const id = (() => { try { return new URL(e.frame.url).hostname } catch { return '' } })(); if (id) log(id, 'error', 'Navigation blockiert: ' + String(e.url).slice(0, 80)) }
+    })
+    win.webContents.session.setPermissionRequestHandler((_wc, _perm, cb, d) => cb(!!(d && d.isMainFrame)))
+    win.webContents.session.setPermissionCheckHandler((_wc, _perm, _o, d) => !!(d && d.isMainFrame))
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+  }
+
   // ----- Ereignisse -----
   function emit(ev, payload) {
     for (const [id, r] of wins) { if (!r.ready) continue; const p = find(id); if (p && granted(p).includes('events')) r.win.webContents.send('plugin:event', ev, payload) }
@@ -162,6 +253,7 @@ module.exports = function create({ store, dataDir, getWin, notifyUI }) {
     if (!ID_RE.test(id)) throw new Error('Ungültige ID')
     stop(id); fs.rmSync(path.join(DIR, id), { recursive: true, force: true })
     for (const k of ['pluginsEnabled', 'pluginGrants', 'pluginSettings']) { const o = store.kv(k, {}); delete o[id]; store.setKv(k, o) }
+    store.setKv(dataKey(id), {})
     session.fromPartition('tw-plugin-' + id).clearStorageData().catch(() => {}); logs.delete(id); notifyUI()
   }
   function toggle(id, on) {
@@ -207,7 +299,7 @@ module.exports = function create({ store, dataDir, getWin, notifyUI }) {
 
   // ----- IPC für die Oberfläche -----
   const H = (name, fn) => ipcMain.handle(name, async (_e, ...a) => { try { return { ok: await fn(...a) } } catch (e) { return { err: e.message } } })
-  H('pluginList', () => readInstalled().map(p => ({ id: p.id, name: p.name, version: p.version, description: p.description || '', author: p.author || '', license: p.license || '', homepage: p.homepage || '', permissions: p.permissions, settings: p.settings, values: p.error ? {} : settingsOf(p), enabled: !!enabled()[p.id], running: !!(wins.get(p.id) && wins.get(p.id).ready), needsApproval: !p.error && !complete(p), theme: !!p.theme, source: (wins.get(p.id) || {}).source || '', error: p.error || '' })))
+  H('pluginList', () => readInstalled().map(p => ({ id: p.id, name: p.name, version: p.version, description: p.description || '', author: p.author || '', license: p.license || '', homepage: p.homepage || '', permissions: p.permissions, settings: p.settings, values: p.error ? {} : settingsOf(p), enabled: !!enabled()[p.id], running: !!(wins.get(p.id) && wins.get(p.id).ready), needsApproval: !p.error && !complete(p), theme: !!p.theme, pages: p.pages || [], source: (wins.get(p.id) || {}).source || '', error: p.error || '' })))
   H('pluginPick', async () => {
     const r = await dialog.showOpenDialog(getWin(), { title: 'Plugin wählen', properties: ['openFile'], filters: [{ name: 'Tonwerk-Plugin', extensions: ['twplugin'] }] })
     if (r.canceled || !r.filePaths[0]) return null
@@ -232,7 +324,7 @@ module.exports = function create({ store, dataDir, getWin, notifyUI }) {
   H('pluginSources', () => [...wins].filter(([, r]) => r.ready && r.source).length)
 
   return {
-    startAll() { for (const p of readInstalled()) if (enabled()[p.id] && !p.error) start(p) },
+    startAll() { session.defaultSession.protocol.handle('twplugin', servePage); guardWindow(); for (const p of readInstalled()) if (enabled()[p.id] && !p.error) start(p) },
     stopAll() { for (const id of [...wins.keys()]) stop(id) },
     trackStart(t) { if (!t || current.id === t.id || !hasListeners()) { if (t) current.id = t.id; return } current.id = t.id; emit('track:start', { track: slim(t) }) },
     trackEnd(t, played, duration, kind) { if (hasListeners()) emit('track:end', { track: slim(t), played: Math.round(played || 0), duration: Math.round(duration || t.duration || 0), completed: kind === 'complete' }) },

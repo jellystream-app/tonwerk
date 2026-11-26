@@ -15,7 +15,7 @@ Tonwerk ist ein Client. Es bringt keine Musik mit. Du brauchst einen eigenen [Je
 - Songtexte, auch synchronisiert, Vollbild-Player
 - Kommandopalette (Strg+K), Rechtsklick-Menüs, Mehrfachauswahl
 - Looks: Aurora, Graphit, OLED, Hell, Akzentfarbe aus dem Cover
-- Plugins und Themes ([Anleitung](docs/PLUGINS.md), [Marktplatz](docs/MARKETPLACE.md))
+- Plugins mit eigenen Seiten, Songtext- und Musikquellen, Ereignissen und Themes ([Anleitung](docs/PLUGINS.md), [Marktplatz](docs/MARKETPLACE.md))
 
 ## Installieren
 

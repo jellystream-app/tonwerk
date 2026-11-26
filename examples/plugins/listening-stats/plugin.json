@@ -1,0 +1,11 @@
+{
+  "id": "listening-stats",
+  "name": "Hörstatistik",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Eigene Seite mit deinen meistgehörten Titeln und Künstlern. Zeigt Seiten, Verlauf und Bibliothek.",
+  "author": "Tonwerk",
+  "license": "MIT",
+  "pages": [{ "id": "stats", "title": "Statistik", "file": "stats.html" }],
+  "permissions": ["library", "history"]
+}

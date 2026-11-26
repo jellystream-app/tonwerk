@@ -21,7 +21,7 @@ test('Manifest: gültig und ungültig', () => {
 test('Paket: Pfade, Typen, Größen', () => {
   assert.ok(U.readPackage(pkg(M, { 'main.js': '1' })))
   throws(() => U.readPackage(Buffer.from('hallo')), /Keine gültige/)
-  for (const n of ['../../.bashrc', '/tmp/x.js', 'a.html', 'a.node', 'plugin.json']) throws(() => U.readPackage(pkg(M, { 'main.js': '1', [n]: 'x' })), /nicht erlaubt/)
+  for (const n of ['../../.bashrc', '/tmp/x.js', 'a.node', 'a.sh', 'a.exe', 'plugin.json']) throws(() => U.readPackage(pkg(M, { 'main.js': '1', [n]: 'x' })), /nicht erlaubt/)
   throws(() => U.readPackage(pkg(M, { 'x.js': '1' })), /fehlt/)
   throws(() => U.readPackage(pkg(M, { 'main.js': 'a'.repeat(1024 * 1024 + 1) })), /zu groß/)
   throws(() => U.readPackage(pkg(M, { 'main.js': '1', 'a.js': 'a'.repeat(1e6), 'b.js': 'a'.repeat(1e6), 'c.js': 'a'.repeat(1e6), 'd.js': 'a'.repeat(3e5) })), /zu groß/)
@@ -47,4 +47,37 @@ test('Netzwerk: nur freigegebene https-Hosts', async () => {
 test('Interne Adressbereiche', () => {
   for (const ip of ['127.0.0.1', '10.0.0.5', '192.168.1.10', '172.16.0.1', '172.31.255.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.1.1']) assert.ok(U.isPrivateIp(ip), ip)
   for (const ip of ['93.184.216.34', '8.8.8.8', '172.32.0.1', '2606:4700::1111']) assert.ok(!U.isPrivateIp(ip), ip)
+})
+
+test('HTML ist erlaubt (für Seiten), andere ausführbare Typen nicht', () => {
+  assert.ok(U.readPackage(pkg(M, { 'main.js': '1', 'a.html': '<p>x</p>' })))
+  for (const n of ['a.htm', 'a.svgz', 'a.wasm', 'a.mjs', 'a.php']) throws(() => U.readPackage(pkg(M, { 'main.js': '1', [n]: 'x' })), /nicht erlaubt/)
+})
+
+test('Seiten: Manifest-Regeln', () => {
+  const P = { ...M, main: '', permissions: ['library'], pages: [{ id: 'stats', title: 'Statistik', file: 'stats.html' }] }
+  assert.strictEqual(U.parseManifest(P).pages.length, 1)
+  assert.ok(U.parseManifest({ ...P, pages: [] , main: 'main.js' }))
+  for (const bad of [
+    [{ id: 'Gross', title: 'x', file: 'a.html' }], [{ id: 'a', title: '', file: 'a.html' }], [{ id: 'a', title: 'x'.repeat(31), file: 'a.html' }],
+    [{ id: 'a', title: 'x', file: '../a.html' }], [{ id: 'a', title: 'x', file: '/a.html' }], [{ id: 'a', title: 'x', file: 'a.js' }], [{ id: 'a', title: 'x', file: '__bridge.html' }],
+    [{ id: 'a', title: 'x', file: 'a.html' }, { id: 'a', title: 'y', file: 'b.html' }],
+    Array.from({ length: 6 }, (_, i) => ({ id: 'p' + i, title: 'x', file: 'a.html' })),
+  ]) throws(() => U.parseManifest({ ...P, pages: bad }))
+  throws(() => U.parseManifest({ ...P, pages: 'x' }))
+  for (const p of ['library', 'history', 'player', 'control']) assert.ok(U.parseManifest({ ...P, permissions: [p] }))
+})
+
+test('Seiten: Paket', () => {
+  const P = { ...M, main: '', permissions: [], pages: [{ id: 'a', title: 'A', file: 'a.html' }] }
+  assert.ok(U.readPackage(pkg(P, { 'a.html': '<p>x</p>' })))
+  throws(() => U.readPackage(pkg(P, {})), /fehlt/)
+  throws(() => U.readPackage(pkg(P, { 'a.html': 'x', '__bridge.js': 'x' })), /nicht erlaubt/)
+  throws(() => U.readPackage(pkg(P, { 'a.html': 'x', 'sub/__x.html': 'x' })), /nicht erlaubt/)
+})
+
+test('main muss .js sein, theme .css', () => {
+  throws(() => U.parseManifest({ ...M, main: 'a.html' }))
+  throws(() => U.parseManifest({ ...M, main: '', theme: 'a.js' }))
+  throws(() => U.parseManifest({ ...M, main: '__x.js' }))
 })

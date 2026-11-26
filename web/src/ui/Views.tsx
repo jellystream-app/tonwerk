@@ -9,7 +9,7 @@ import { Cov, VList, TrackRow, DlBtn, useMulti, multiMode, multiAll, openMenu, t
 import { Play, Pause, Shuffle as ShuffleI, Heart, Down, X } from './Icons'
 
 export type Route =
-  | { k: 'home' } | { k: 'search'; q: string } | { k: 'library' } | { k: 'liked' } | { k: 'downloads' } | { k: 'import' } | { k: 'settings' } | { k: 'plugins' } | { k: 'setup'; only?: 'storage' } | { k: 'smart'; edit?: string }
+  | { k: 'home' } | { k: 'search'; q: string } | { k: 'library' } | { k: 'liked' } | { k: 'downloads' } | { k: 'import' } | { k: 'settings' } | { k: 'plugins' } | { k: 'plugin'; id: string; page: string } | { k: 'setup'; only?: 'storage' } | { k: 'smart'; edit?: string }
   | { k: 'album'; a: Album } | { k: 'artist'; a: Artist } | { k: 'playlist'; p: Playlist; del?: boolean }
   | { k: 'mix'; m: Mix } | { k: 'ytalbum'; browse: string; title: string; artist: string; cover?: string }
 export type Go = (r: Route) => void

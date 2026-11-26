@@ -13,6 +13,7 @@ import {
 } from './ui/Views'
 
 const FullscreenPlayer = lazy(() => import('./ui/FullscreenPlayer'))
+const PluginPage = lazy(() => import('./ui/PluginPage'))
 const PluginsView = lazy(() => import('./ui/PluginsView'))
 const SetupView = lazy(() => import('./ui/SetupView'))
 const SettingsView = lazy(() => import('./ui/SettingsView'))
@@ -45,6 +46,7 @@ export default function App() {
   useEffect(() => { if (!prof) return; const c = () => setProf(null); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setProf(null) }; window.addEventListener('click', c); window.addEventListener('keydown', k); return () => { window.removeEventListener('click', c); window.removeEventListener('keydown', k) } }, [prof])
   const [fs, setFs] = useState(false)
   const [pal, setPal] = useState(false)
+  const [plugPages, setPlugPages] = useState<{ pid: string; pname: string; id: string; title: string }[]>([])
   const [slim, setSlim] = useState(false)
   const [side, setSide] = useState<'alle' | 'alben' | 'künstler' | 'playlists'>('alle')
   const main = useRef<HTMLDivElement>(null)
@@ -73,7 +75,8 @@ export default function App() {
     api.kv('slim', false).then(v => setSlim(v === true)).catch(() => {})
     api.cfg().then(async c => { if (!c.jellyfin && (await api.kv('setupSkipped', false)) !== true) go({ k: 'setup' }) }).catch(() => {})
     const applyThemes = () => api.pluginThemes().then(css => { let el = document.getElementById('tw-plugin-themes'); if (!el) { el = document.createElement('style'); el.id = 'tw-plugin-themes'; document.head.appendChild(el) } el.textContent = css }).catch(() => {})
-    applyThemes(); const offPl = window.tw.on('plugins', applyThemes)
+    const loadPages = () => api.pluginList().then(l => setPlugPages(l.filter(p => p.enabled && !p.needsApproval && !p.error).flatMap(p => p.pages.map(g => ({ pid: p.id, pname: p.name, id: g.id, title: g.title }))))).catch(() => {})
+    applyThemes(); loadPages(); const offPl = window.tw.on('plugins', () => { applyThemes(); loadPages() })
     api.library().then(setLib).catch(e => setToastMsg('Bibliothek: ' + e.message))
     return () => { clearTimeout(tm); offPl() }
   }, [])
@@ -119,6 +122,7 @@ export default function App() {
     case 'liked': view = <LikedView lib={lib} scroller={main} />; break
     case 'downloads': view = <DownloadsView />; break
     case 'smart': view = <Suspense fallback={null}><SmartView key={route.edit || ''} edit={route.edit} openPlaylist={(id, title) => go({ k: 'playlist', p: { id, rawId: id, title, count: 0, cover: '', smart: true } })} /></Suspense>; break
+    case 'plugin': view = <Suspense fallback={null}><PluginPage key={route.id + ':' + route.page} pluginId={route.id} pageId={route.page} /></Suspense>; break
     case 'plugins': view = <Suspense fallback={null}><PluginsView /></Suspense>; break
     case 'setup': view = <Suspense fallback={null}><SetupView only={route.only} done={() => { api.library().then(setLib).catch(() => {}); go(route.only ? { k: 'settings' } : { k: 'home' }) }} /></Suspense>; break
     case 'settings': view = <Suspense fallback={null}><SettingsView go={go} /></Suspense>; break
@@ -167,6 +171,7 @@ export default function App() {
           <button className={k === 'search' ? 'on' : ''} onClick={() => search.current?.focus()}><SearchI />Suche</button>
           <button className={k === 'library' ? 'on' : ''} onClick={() => go({ k: 'library' })}><LibI />Deine Bibliothek</button>
           <button className={k === 'liked' ? 'on' : ''} onClick={() => go({ k: 'liked' })}><Heart />Lieblingstitel</button>
+          {plugPages.map(g => <button key={g.pid + g.id} title={g.pname} className={route.k === 'plugin' && route.id === g.pid && route.page === g.id ? 'on' : ''} onClick={() => go({ k: 'plugin', id: g.pid, page: g.id })}><Panel />{g.title}</button>)}
         </div>
         <div className="chips" role="group" aria-label="Filter">
           {(['alle', 'alben', 'künstler', 'playlists'] as const).map(c => <button key={c} className={'chip' + (side === c ? ' on' : '')} aria-pressed={side === c} onClick={() => setSide(c)}>{c[0].toUpperCase() + c.slice(1)}</button>)}

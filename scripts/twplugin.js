@@ -4,7 +4,7 @@ const fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto
 const { util } = require('../main/plugins_util')
 const [, , cmd, arg, out] = process.argv
 const die = m => { console.error('Fehler: ' + m); process.exit(1) }
-const ALLOWED = new Set(['.js', '.css', '.json', '.md', '.txt', '.svg'])
+const ALLOWED = util.ALLOWED_EXT
 
 function readDir(dir) {
   const mf = path.join(dir, 'plugin.json'); if (!fs.existsSync(mf)) die('plugin.json fehlt in ' + dir)

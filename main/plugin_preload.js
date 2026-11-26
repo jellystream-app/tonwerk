@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('tw', {
   lyrics(fn) { handlers.lyrics = fn },
   // tw.source({ label, search: async q => [...], resolve: async id => url })  (Berechtigung "source")
   source(o) { if (!o || typeof o.search !== 'function' || typeof o.resolve !== 'function') throw new Error('tw.source braucht search und resolve'); handlers.search = o.search; handlers.resolve = o.resolve; ipcRenderer.send('plugin:source', { label: o.label }) },
+  // tw.storage.get/set/remove/keys: eigener Speicher (bis 1 MB), gemeinsam mit den Seiten des Plugins
+  storage: Object.freeze((() => { const q = async (op, k, v) => { const r = await ipcRenderer.invoke('plugin:storage', op, k, v); if (r && r.err) throw new Error(r.err); return r.ok }; return { get: k => q('get', String(k)), set: (k, v) => q('set', String(k), v), remove: k => q('remove', String(k)), keys: () => q('keys') } })()),
   settings: { get: () => ({ ...settings }), onChange(fn) { if (typeof fn === 'function') settingFns.push(fn) } },
   log: (...a) => ipcRenderer.send('plugin:log', 'info', a.map(String).join(' ')),
 })

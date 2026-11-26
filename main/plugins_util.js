@@ -6,8 +6,8 @@ const net = require('net')
 const API = 1
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/
 const HOST_RE = /^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z]{2,}$/
-const SIMPLE_PERMS = new Set(['events', 'lyrics', 'source'])
-const ALLOWED_EXT = new Set(['.js', '.css', '.json', '.md', '.txt', '.svg'])
+const SIMPLE_PERMS = new Set(['events', 'lyrics', 'source', 'library', 'history', 'player', 'control'])
+const ALLOWED_EXT = new Set(['.js', '.css', '.json', '.md', '.txt', '.svg', '.html'])
 const MAX_FILE = 1024 * 1024, MAX_TOTAL = 3 * 1024 * 1024
 
 // ---------- Paket und Manifest ----------
@@ -24,26 +24,38 @@ function parseManifest(m) {
     else if (!SIMPLE_PERMS.has(p)) throw new Error(`plugin.json: unbekannte Berechtigung „${p}“`)
   }
   const main = m.main == null ? '' : String(m.main); const theme = m.theme == null ? '' : String(m.theme)
-  for (const f of [main, theme]) if (f && (f.includes('..') || f.startsWith('/') || !ALLOWED_EXT.has(path.extname(f)))) throw new Error('plugin.json: ungültiger Dateipfad')
-  if (!main && !theme) throw new Error('plugin.json: „main“ oder „theme“ angeben')
+  const okPath = (f, ext) => !(f.includes('..') || f.startsWith('/') || f.includes('\\') || path.extname(f) !== ext || path.posix.basename(f).startsWith('__'))
+  if (main && !okPath(main, '.js')) throw new Error('plugin.json: „main“ muss eine .js-Datei mit relativem Pfad sein')
+  if (theme && !okPath(theme, '.css')) throw new Error('plugin.json: „theme“ muss eine .css-Datei mit relativem Pfad sein')
+  if (m.pages != null && !Array.isArray(m.pages)) throw new Error('plugin.json: „pages“ muss eine Liste sein')
+  if ((m.pages || []).length > 5) throw new Error('plugin.json: höchstens 5 Seiten')
+  const seenPages = new Set()
+  const pages = (m.pages || []).map(x => {
+    if (!x || typeof x !== 'object' || !/^[a-z0-9][a-z0-9-]{0,30}$/.test(x.id || '')) throw new Error('plugin.json: Seiten-ID ungültig (Kleinbuchstaben, Ziffern, Bindestriche)')
+    if (typeof x.title !== 'string' || !x.title.trim() || x.title.length > 30) throw new Error('plugin.json: Seitentitel fehlt oder ist länger als 30 Zeichen')
+    if (typeof x.file !== 'string' || !okPath(x.file, '.html')) throw new Error(`plugin.json: Seite „${x.id}“ braucht eine .html-Datei mit relativem Pfad`)
+    if (seenPages.has(x.id)) throw new Error(`plugin.json: Seiten-ID „${x.id}“ doppelt`)
+    seenPages.add(x.id); return { id: x.id, title: x.title.trim(), file: x.file }
+  })
+  if (!main && !theme && !pages.length) throw new Error('plugin.json: „main“, „theme“ oder „pages“ angeben')
   const settings = (Array.isArray(m.settings) ? m.settings : []).map(x => {
     if (!x || !/^[a-zA-Z][a-zA-Z0-9_]{0,30}$/.test(x.key || '') || typeof x.label !== 'string') throw new Error('plugin.json: Einstellung ungültig')
     const type = ['text', 'password', 'toggle', 'select'].includes(x.type) ? x.type : 'text'
     return { key: x.key, label: x.label.slice(0, 80), type, options: type === 'select' ? (x.options || []).map(String).slice(0, 30) : undefined, default: x.default }
   })
-  return { id, name: s('name', 60), version, description: s('description', 300, false), author: s('author', 80, false), license: s('license', 40, false), homepage: s('homepage', 200, false), api: API, main, theme, permissions: [...new Set(perms)], settings }
+  return { id, name: s('name', 60), version, description: s('description', 300, false), author: s('author', 80, false), license: s('license', 40, false), homepage: s('homepage', 200, false), api: API, main, theme, pages, permissions: [...new Set(perms)], settings }
 }
 function readPackage(buf) {
   let j; try { j = JSON.parse(zlib.gunzipSync(buf, { maxOutputLength: 8 * 1024 * 1024 }).toString('utf8')) } catch { throw new Error('Keine gültige .twplugin-Datei') }
   const manifest = parseManifest(j.manifest)
   const files = {}; let total = 0
   for (const [name, text] of Object.entries(j.files || {})) {
-    if (typeof text !== 'string' || name.includes('..') || name.startsWith('/') || name.includes('\\') || name === 'plugin.json' || !ALLOWED_EXT.has(path.extname(name))) throw new Error(`Datei „${name}“ ist nicht erlaubt`)
+    if (typeof text !== 'string' || name.includes('..') || name.startsWith('/') || name.includes('\\') || name === 'plugin.json' || path.posix.basename(name).startsWith('__') || !ALLOWED_EXT.has(path.extname(name))) throw new Error(`Datei „${name}“ ist nicht erlaubt`)
     if (text.length > MAX_FILE) throw new Error(`Datei „${name}“ ist zu groß`)
     total += text.length; if (total > MAX_TOTAL) throw new Error('Plugin ist zu groß')
     files[name] = text
   }
-  for (const f of [manifest.main, manifest.theme]) if (f && !(f in files)) throw new Error(`Datei „${f}“ fehlt im Paket`)
+  for (const f of [manifest.main, manifest.theme, ...manifest.pages.map(x => x.file)]) if (f && !(f in files)) throw new Error(`Datei „${f}“ fehlt im Paket`)
   return { manifest, files }
 }
 // Theme-CSS: nur Darstellung, keine Nachladeversuche

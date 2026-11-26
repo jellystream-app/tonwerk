@@ -41,6 +41,7 @@ export const api = {
   pluginMarket: () => c<{ plugins: MarketEntry[]; errors: string[]; registries: string[] }>('pluginMarket'),
   pluginAddRegistry: (u: string) => c('pluginAddRegistry', u),
   pluginRemoveRegistry: (u: string) => c('pluginRemoveRegistry', u),
+  pluginPageCall: (id: string, method: string, args: unknown[]) => c<unknown>('pluginPageCall', id, method, args),
   pluginThemes: () => c<string>('pluginThemes'),
   setupProbe: (url: string) => c<{ url: string; name: string; version: string }>('setupProbe', url),
   setupLogin: (url: string, user: string, pass: string) => c<{ user: string; server: string }>('setupLogin', url, user, pass),

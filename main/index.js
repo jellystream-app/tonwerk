@@ -1,12 +1,12 @@
 // Tonwerk – Electron-Main: Fenster, Tray, Protokoll tw://, IPC. Kein offener Port.
-const { app, BrowserWindow, dialog, protocol, net, ipcMain, Tray, Menu, Notification, nativeImage, shell } = require('electron')
+const { app, BrowserWindow, session, dialog, protocol, net, ipcMain, Tray, Menu, Notification, nativeImage, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const crypto = require('crypto')
 const os = require('os')
 const { pathToFileURL } = require('url')
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'twplugin', privileges: { standard: true, secure: true } }, { scheme: 'tw', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'twplugin', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }, { scheme: 'tw', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: true } }])
 app.commandLine.appendSwitch('enable-features', 'MediaSessionService,HardwareMediaKeyHandling')
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0) }
@@ -83,7 +83,22 @@ async function audioResponse(req, id) {
   return new Response(r.body, { status: r.status, headers: cors(r.headers) })
 }
 
+// Wer darf fragen? tw:// holt Bilder, Audio und Dateien im Namen der App und würde die Netzwerksperre der Plugin-Seiten umgehen.
+// Die Herkunft ist erst in der Anfrage-Schicht sichtbar (nicht im Protokoll-Handler): Nur die Hauptseite der App darf tw:// ansprechen,
+// Plugin-Seiten (twplugin://) und alle anderen Rahmen bekommen eine Absage, bevor etwas geladen wird.
+function guardTwProtocol() {
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['tw://*/*'] }, (d, cb) => {
+    const f = d.frame
+    // Die Hauptseite lädt sich selbst (kein Rahmen vorhanden) und fragt später aus dem obersten Rahmen heraus.
+    // Alles aus einem Unterrahmen (Plugin-Seiten, eingebettete Seiten) wird abgelehnt.
+    const sub = !!f && f.parent !== null
+    const foreignTop = !!f && f.parent === null && !String(f.url).startsWith('tw://app/') && !(process.env.TONWERK_DEV && String(f.url).startsWith(process.env.TONWERK_DEV)) && f.url !== ''
+    cb({ cancel: sub || foreignTop })
+  })
+}
+
 function registerProtocol() {
+  guardTwProtocol()
   protocol.handle('tw', async req => {
     try {
       const u = new URL(req.url)
@@ -158,7 +173,15 @@ images.setPlaylistLookup(id => {
   return { title: t.title, file: c && c.file, covers: coverIds(rule ? smartTracks(rule) : l ? lpl.tracks(id) : []) }
 })
 function dropCover(id) { const m = plCovers(); if (m[id]) { try { fs.unlinkSync(m[id].file) } catch { /* schon weg */ } delete m[id]; store.setKv('plCovers', m) } }
-const plugins = require('./plugins')({ store, dataDir: store.DIR, getWin: () => win, notifyUI: () => win && win.webContents.send('plugins') })
+const plugins = require('./plugins')({
+  store, dataDir: store.DIR, getWin: () => win, notifyUI: () => win && win.webContents.send('plugins'),
+  // Daten für Plugin-Seiten mit Berechtigung "library" / "history": nur Metadaten, nie Zugangsdaten
+  getLibrary: () => {
+    const l = libOut()
+    return { tracks: l.tracks.map(t => ({ id: t.id, src: t.src, title: t.title, artist: t.artist, albumArtist: t.albumArtist, album: t.album, albumId: t.albumId, duration: t.duration, year: t.year, genres: t.genres, track: t.track, plays: t.plays, fav: t.fav, created: t.created, cover: t.cover })), albums: l.albums, artists: l.artists, playlists: l.playlists }
+  },
+  getHistory: () => store.events(),
+})
 const isTw = s => String(s).startsWith('tw:')
 
 const trackMap = () => new Map(lib.tracks.map(t => [t.id, t]))

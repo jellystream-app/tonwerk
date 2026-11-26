@@ -4,9 +4,11 @@ Ein Plugin ist ein kleiner Ordner mit einer `plugin.json` und einer JavaScript- 
 
 | Art | Datei | Kann |
 |---|---|---|
-| Skript | `main.js` | auf Ereignisse reagieren, Songtexte liefern, eigene Musikquellen anbieten |
+| Skript | `main.js` | läuft im Hintergrund: auf Ereignisse reagieren, Songtexte liefern, eigene Musikquellen anbieten |
+| Seite | `*.html` | eigene Seite in der Seitenleiste mit freiem HTML, CSS und JavaScript (Statistik, Visualizer, Dashboards …) |
 | Theme | `theme.css` | Farben und Aussehen ändern. Kein Skript, keine Berechtigungen |
-| beides | beide | ein Theme mit Skript |
+
+Ein Plugin darf alles davon kombinieren.
 
 Plugin-API-Version: **1**.
 
@@ -68,9 +70,81 @@ Ein Plugin kann nur, was der Benutzer bei der Installation bestätigt hat.
 | `events` | `tw.on(...)`: Plugin erfährt, was gehört, übersprungen und favorisiert wird |
 | `lyrics` | `tw.lyrics(...)`: Plugin liefert Songtexte |
 | `source` | `tw.source(...)`: Plugin liefert eigene Suchergebnisse und Audio-Streams |
+| `library` | Seiten: `tw.library()` liest Titel, Alben, Künstler und Playlists (Metadaten) |
+| `history` | Seiten: `tw.history()` liest den Hörverlauf |
+| `player` | Seiten: Wiedergabestatus lesen |
+| `control` | Seiten: Wiedergabe steuern (abspielen, pausieren, Lautstärke …) |
 | `network:<host>` | `tw.fetch(...)` zu diesem Host und seinen Subdomains |
 
 `<host>` ist ein Domainname wie `lrclib.net`. IP-Adressen, Platzhalter (`*.com`) und Namen ohne Endung (`localhost`) werden abgelehnt.
+
+## Seiten
+
+Ein Plugin kann bis zu fünf eigene Seiten anlegen. Jede erscheint als Eintrag in der Seitenleiste.
+
+```json
+{
+  "id": "meine-statistik",
+  "name": "Meine Statistik",
+  "version": "1.0.0",
+  "api": 1,
+  "pages": [{ "id": "stats", "title": "Statistik", "file": "stats.html" }],
+  "permissions": ["library", "history"]
+}
+```
+
+`id` der Seite: Kleinbuchstaben, Ziffern, Bindestriche. `title`: bis 30 Zeichen. `file`: eine `.html`-Datei im Plugin. Die Seite ist normales HTML mit eigenem CSS und JavaScript, dazu beliebig viele weitere Dateien (`.js`, `.css`, `.svg`, `.json`, `.md`, `.txt`). Dateien, deren Name mit `__` beginnt, sind reserviert.
+
+```html
+<!doctype html>
+<style>body { background: var(--panel); color: var(--text); font-family: var(--font) }</style>
+<h1 id="t"></h1>
+<script>
+  tw.ready.then(async () => {
+    const lib = await tw.library()
+    document.getElementById('t').textContent = lib.tracks.length + ' Titel'
+  })
+</script>
+```
+
+Ein vollständiges Beispiel mit Auswertung, Balken und CSV-Export liegt in `examples/plugins/listening-stats/`.
+
+### Die Seitenobjekte
+
+Auf einer Seite gibt es das Objekt `tw`. Jeder Aufruf geht an Tonwerk und liefert ein Versprechen. Fehlt die Berechtigung, schlägt es mit einer Klartext-Meldung fehl.
+
+| Aufruf | Berechtigung | Ergebnis |
+|---|---|---|
+| `await tw.ready` | – | `{ permissions, settings }`, warten bevor andere Aufrufe kommen |
+| `tw.library()` | `library` | `{ tracks, albums, artists, playlists }` (nur Metadaten, keine Zugangsdaten) |
+| `tw.history({ since, limit })` | `history` | Hörereignisse `{ ts, tid, artist, type, pos, dur }`, `type` ist `complete`, `skip` oder `like`. `since` in Millisekunden, `limit` höchstens 50000 |
+| `tw.player.state()` | `player` | `{ track, playing, position, duration, volume, muted, shuffle, repeat }` |
+| `tw.player.on(fn)` | `player` | `fn(zustand)` bei Änderungen, mindestens einmal pro Sekunde |
+| `tw.control.play(id)`, `.queue(id)`, `.playNext(id)` | `control` | Titel aus der Bibliothek abspielen oder einreihen |
+| `tw.control.toggle()`, `.next()`, `.previous()`, `.seek(sek)`, `.volume(0..1)` | `control` | Wiedergabe steuern |
+| `tw.fetch(url, optionen)` | `network:<host>` | wie bei Hintergrund-Skripten |
+| `tw.storage.get/set/remove/keys` | – | eigener Speicher des Plugins, JSON, höchstens 1 MB, bleibt über Neustarts erhalten, wird beim Entfernen des Plugins gelöscht |
+| `tw.save(name, text)` | – | öffnet den Speichern-Dialog des Systems. Das Plugin sieht den Pfad nie. Höchstens 5 MB, alle 2 Sekunden einmal |
+| `tw.settings.get()`, `.onChange(fn)` | – | Einstellungen aus der `plugin.json` |
+| `tw.theme()` | – | aktuelle Farben als Objekt |
+| `tw.log(...)` | – | ins Protokoll des Plugins |
+
+Der Hintergrund-Teil (`main.js`) hat ebenfalls `tw.storage`, mit demselben Speicher.
+
+### Aussehen
+
+Tonwerk setzt in jeder Seite die CSS-Variablen `--bg`, `--panel`, `--card`, `--hover`, `--active`, `--line`, `--text`, `--sub`, `--dim`, `--accent`, `--accent-d`, `--on-accent` und `--font` und aktualisiert sie, wenn der Benutzer den Look wechselt. Wer sie nutzt, passt sich automatisch an Aurora, Graphit, OLED und Hell an.
+
+### Was eine Seite darf
+
+Eine Seite läuft in einem abgeschotteten Rahmen (`sandbox`, eigene Herkunft, eigene Content-Security-Policy):
+
+- **Frei:** eigenes HTML, CSS, JavaScript, `eval`, WebAssembly, Canvas, SVG, Web Audio, Timer, `postMessage`
+- **Bilder, Schriften, Medien:** nur aus dem Plugin selbst oder als `data:`/`blob:`
+- **Nicht möglich:** Zugriff auf die App oder andere Plugins, `localStorage`, Cookies, direkte Netzwerkanfragen (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`), Bilder und Skripte von außen, Rahmen, Formulare, Pop-ups, Downloads, Web Worker aus fremden Quellen, Kamera, Mikrofon, Standort, Zwischenablage
+- **Netzwerk:** nur über `tw.fetch` und nur zu bestätigten Hosts
+
+Die Seite hat kein Zugriff auf die Bild- und Audio-Adressen der App (`tw://…`). Deshalb gibt es keine Titelbilder aus der Bibliothek. Willst du Cover zeigen, brauchst du `tw.fetch` zu einem Host, der Bilder liefert, und zeigst sie als `data:`-Adresse.
 
 ## Wie ein Plugin läuft
 
@@ -204,6 +278,9 @@ Tonwerk schützt dich vor einem Plugin, das nur das tut, was `tw` erlaubt. Was e
 
 - `events` verrät dem Plugin, was du hörst. Mit `network:` kann es das weitersenden.
 - `network:` gibt es nie ohne Grund. Prüfe, ob die Hosts zum Zweck des Plugins passen.
+- `library` und `history` zeigen einem Plugin deine ganze Bibliothek und alles, was du je gehört hast. Mit `network:` kann es das weitergeben.
+- `control` erlaubt dem Plugin, Musik zu starten, zu pausieren und die Lautstärke zu ändern, solange seine Seite offen ist.
+- Eine Seite kann beliebig aussehen, auch wie eine Anmeldemaske. Gib in einer Plugin-Seite nie Passwörter ein. Kennzeichnung durch Tonwerk gibt es: Die Seite erscheint immer innerhalb der App mit dem Namen des Plugins als Tooltip in der Seitenleiste.
 - Installiere nur Plugins, denen du vertraust. Der Quellcode ist lesbar, die `.twplugin`-Datei kannst du mit `twplugin.js check` und jedem Texteditor (nach dem Entpacken) ansehen.
 
 Sicherheitslücken in Tonwerk melde bitte nicht öffentlich, sondern wie in `SECURITY.md` beschrieben.
