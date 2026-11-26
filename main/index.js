@@ -173,6 +173,30 @@ images.setPlaylistLookup(id => {
   return { title: t.title, file: c && c.file, covers: coverIds(rule ? smartTracks(rule) : l ? lpl.tracks(id) : []) }
 })
 function dropCover(id) { const m = plCovers(); if (m[id]) { try { fs.unlinkSync(m[id].file) } catch { /* schon weg */ } delete m[id]; store.setKv('plCovers', m) } }
+// ---------- Discord-Status ("Hört …") ----------
+const discord = require('./discord').create({ log: m => console.log(m) })
+const coverFinder = require('./covers').create({
+  store,
+  fetchJson: async u => { const r = await fetch(u, { headers: { 'User-Agent': 'Tonwerk/1.0' }, signal: AbortSignal.timeout(5000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() },
+  ytSearch: q => yt.search(q),
+})
+const discordCfg = () => ({ enabled: store.kv('discordOn', false) === true, appId: String(store.kv('discordAppId', '') || '') })
+let dState = { track: null, playing: false, pos: 0, dur: 0, at: 0 }, dSeq = 0
+const coverMemo = new Map()                                              // Titel-ID -> aufgelöste Adresse ('' = keine gefunden), nur im Speicher
+const dNow = () => ({ ...dState, pos: dState.pos + (dState.playing ? (Date.now() - dState.at) / 1000 : 0) })   // Position zum Sendezeitpunkt
+async function pushDiscord() {
+  const my = ++dSeq, st = dState
+  if (!st.track) return discord.update({ track: null })
+  const id = st.track.id
+  if (coverMemo.has(id)) return discord.update({ ...dNow(), cover: coverMemo.get(id) })
+  // Neuer Titel: kurz auf das Cover warten (gemerkte Cover kommen sofort). So erscheint der Status nicht erst ohne und dann mit Cover.
+  const p = coverFinder.resolve(st.track).catch(() => '').then(c => { coverMemo.set(id, c); if (coverMemo.size > 300) coverMemo.delete(coverMemo.keys().next().value); return c })
+  const fast = await Promise.race([p, new Promise(r => setTimeout(() => r(null), 1500))])
+  if (my !== dSeq) return                                                // inzwischen ein neuerer Stand: der kümmert sich selbst darum
+  if (fast !== null) return discord.update({ ...dNow(), cover: fast })
+  discord.update({ ...dNow(), cover: '' })                               // die Suche dauert länger: erst ohne Cover zeigen, Cover danach nachreichen
+  p.then(c => { if (c && dState.track && dState.track.id === id) discord.update({ ...dNow(), cover: c }) })
+}
 const plugins = require('./plugins')({
   store, dataDir: store.DIR, getWin: () => win, notifyUI: () => win && win.webContents.send('plugins'),
   // Daten für Plugin-Seiten mit Berechtigung "library" / "history": nur Metadaten, nie Zugangsdaten
@@ -394,6 +418,18 @@ H('syncCheck', () => upload.check())
 H('dlList', () => store.downloads().map(d => ({ ...JSON.parse(d.meta || '{}'), path: d.path })))
 H('openFolder', p => shell.showItemInFolder(p))
 H('scan', () => jf.scan())
+H('discordConfig', () => ({ ...discordCfg(), ...discord.status() }))
+H('discordSet', o => {
+  if (o && 'enabled' in o) store.setKv('discordOn', !!o.enabled)
+  if (o && 'appId' in o) { const id = String(o.appId || '').trim(); if (id && !require('./discord').APP_ID.test(id)) throw new Error('Die Application-ID besteht aus 17 bis 20 Ziffern'); store.setKv('discordAppId', id) }
+  discord.configure(discordCfg()); if (discordCfg().enabled) pushDiscord(); return { ...discordCfg(), ...discord.status() }
+})
+H('discordState', st => {                                                // Player meldet Titel, Zustand, Position
+  const t = st && st.track ? { id: st.track.id, src: st.track.src, title: st.track.title, artist: st.track.artist, album: st.track.album, duration: st.track.duration, coverUrl: st.track.coverUrl } : null
+  const same = t && dState.track && dState.track.id === t.id
+  dState = { track: t, playing: !!(st && st.playing), pos: Number(st && st.pos) || 0, dur: Number(st && st.dur) || 0, at: Date.now() }
+  if (discordCfg().enabled) pushDiscord(); return same
+})
 H('playing', t => { if (t) { lastPlayed = t; plugins.trackStart(t) } win && win.setTitle(t ? `${t.title} · ${t.artist}` : 'Tonwerk') })
 H('notify', (title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: ICON }).show() })
 // ---------- Spotify-Import ----------
@@ -422,6 +458,7 @@ app.whenReady().then(() => {
   setTimeout(() => spImp().resume(), 8000)
   setTimeout(() => yt.warm(), 3000)
   plugins.startAll()
+  discord.configure(discordCfg())
 })
-app.on('before-quit', () => plugins.stopAll())
+app.on('before-quit', () => { plugins.stopAll(); discord.close() })
 app.on('window-all-closed', () => {})

@@ -30,6 +30,17 @@ const setT = (pos: number, dur: number) => { if (tm.pos === pos && tm.dur === du
 export const useTime = () => useSyncExternalStore(f => (tsubs.add(f), () => tsubs.delete(f)), () => tm)
 export const getTimeState = () => tm
 export const getState = () => s
+// Discord-Status: meldet Titel, Zustand und Position nur bei echten Änderungen (nicht bei jedem Zeitschritt)
+let dLast = { id: '', playing: false, pos: -99 }
+export function reportPresence(force = false) {
+  const t = s.idx >= 0 ? s.queue[s.idx] ?? null : null
+  const playing = s.playing && !!t, pos = tm.pos
+  const jump = Math.abs(pos - (dLast.pos + (dLast.playing ? (Date.now() - dLastAt) / 1000 : 0))) > 3   // Sprung gegenüber dem erwarteten Verlauf
+  if (!force && t && dLast.id === t.id && dLast.playing === playing && !jump) return
+  dLast = { id: t ? t.id : '', playing, pos }; dLastAt = Date.now()
+  api.discordState({ track: t, playing, pos, dur: tm.dur || t?.duration || 0 }).catch(() => {})
+}
+let dLastAt = Date.now()
 export const current = (): Track | null => (s.idx >= 0 ? s.queue[s.idx] ?? null : null)
 
 let ctx: AudioContext | null = null
@@ -61,8 +72,8 @@ function init() {
   decks.forEach((d, i) => {
     d.a.addEventListener('timeupdate', () => { if (i === active) onTime(d) })
     d.a.addEventListener('ended', () => { if (i === active) onEnded() })
-    d.a.addEventListener('error', () => { if (i === active && d.t) { set({ error: `Fehler bei „${d.t.title}“`, loading: false, playing: false }); setTimeout(() => s.playing === false && next(true), 1200) } })
-    d.a.addEventListener('playing', () => { if (i === active) { set({ loading: false, playing: true }); setTimeout(preloadNext, 400) } })
+    d.a.addEventListener('error', () => { if (i === active && d.t) { set({ error: `Fehler bei „${d.t.title}“`, loading: false, playing: false }); setTimeout(() => reportPresence(true), 30); setTimeout(() => s.playing === false && next(true), 1200) } })
+    d.a.addEventListener('playing', () => { if (i === active) { set({ loading: false, playing: true }); setTimeout(() => reportPresence(true), 60); setTimeout(preloadNext, 400) } })
     d.a.addEventListener('waiting', () => { if (i === active) set({ loading: true }) })
   })
   applyVol(); applyEq()
@@ -73,6 +84,7 @@ function applyVol() { if (master) master.gain.value = s.muted ? 0 : Math.pow(s.v
 function applyEq() { filters.forEach((f, i) => { f.gain.value = s.eqOn ? s.eq[i] : 0 }) }
 
 function onTime(d: Deck) {
+  if (d === decks[active]) setTimeout(() => reportPresence(), 0)
   const a = d.a
   setT(a.currentTime, a.duration || d.t?.duration || 0)
   const rem = (a.duration || 0) - a.currentTime
@@ -159,7 +171,7 @@ async function onEnded() {
     const add = more.filter(x => !seen.has(x.id))
     if (add.length) { set({ queue: [...s.queue, ...add] }); const n = advance(); if (n) return playLoaded(n) }
   }
-  set({ playing: false })
+  set({ playing: false }); setTimeout(() => reportPresence(true), 30)
 }
 
 let autoBusy = false
@@ -210,6 +222,7 @@ export function toggle() {
   init(); const d = decks[active]
   if (!d.t) { if (s.queue.length) playLoaded(s.queue[Math.max(0, s.idx)]); return }
   if (d.a.paused) { ctx!.resume(); d.a.play(); set({ playing: true }) } else { d.a.pause(); set({ playing: false }) }
+  setTimeout(() => reportPresence(true), 30)
 }
 export function next(auto = false) {
   const d = decks[active]
@@ -224,7 +237,7 @@ export function previous() {
   if (d.a.currentTime > 3 || s.idx <= 0) { d.a.currentTime = 0; return }
   report(d, 'skip'); set({ idx: s.idx - 1 }); playLoaded(s.queue[s.idx])
 }
-export function seek(sec: number) { const d = decks[active]; if (d.t) { d.a.currentTime = sec; setT(sec, tm.dur) } }
+export function seek(sec: number) { const d = decks[active]; if (d.t) { d.a.currentTime = sec; setT(sec, tm.dur); setTimeout(() => reportPresence(true), 30) } }
 const DEFAULT_VOL = 0.7
 // Lautstaerke 0 = stumm, aber die letzte hoerbare Lautstaerke bleibt gemerkt (Entmuten stellt sie exakt wieder her).
 export function setVolume(v: number) {
@@ -266,7 +279,7 @@ export function setSleep(min: number) {
 function fadeOutPause() {
   const d = decks[active]; const now = ctx!.currentTime
   d.g.gain.cancelScheduledValues(now); d.g.gain.setValueAtTime(d.g.gain.value, now); d.g.gain.linearRampToValueAtTime(0, now + 4)
-  setTimeout(() => { d.a.pause(); d.g.gain.value = 1; set({ playing: false }) }, 4200)
+  setTimeout(() => { d.a.pause(); d.g.gain.value = 1; set({ playing: false }); reportPresence(true) }, 4200)
 }
 export async function toggleFav(t: Track) {
   const on = !s.favs.includes(t.id)

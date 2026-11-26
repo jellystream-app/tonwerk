@@ -5,7 +5,7 @@ import { toast, reloadLib } from '../lib/store'
 import { usePlayer, setCrossfade, setAutoplay, setEq, setSleep, setSpeed, speed, EQ_FREQS, EQ_PRESETS } from '../lib/player'
 import { useTheme, setTheme, ACCENTS, LOOKS } from '../lib/theme'
 
-const SECTIONS = ['Aussehen', 'Wiedergabe', 'Equalizer', 'Downloads', 'Bibliothek', 'System', 'Tastenkürzel'] as const
+const SECTIONS = ['Aussehen', 'Wiedergabe', 'Equalizer', 'Downloads', 'Bibliothek', 'Discord', 'System', 'Tastenkürzel'] as const
 type Sec = typeof SECTIONS[number]
 const SPEEDS = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
 
@@ -19,6 +19,21 @@ function useKv<T>(k: string, d: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(d)
   useEffect(() => { api.kv<T>(k, d).then(setV).catch(() => {}) }, [k]) // eslint-disable-line react-hooks/exhaustive-deps
   return [v, (n: T) => { setV(n); api.setKv(k, n) }]
+}
+
+const DISCORD_STATUS: Record<string, string> = { aus: 'Aus', suche: 'Sucht Discord', verbunden: 'Verbunden', fehler: 'Fehler', 'id-fehlt': 'Application-ID fehlt' }
+function DiscordPane() {
+  const [d, setD] = useState<{ enabled: boolean; appId: string; status: string; error: string; connected: boolean } | null>(null)
+  const [id, setId] = useState('')
+  const load = () => api.discordConfig().then(v => { setD(v); setId(x => x || v.appId) }).catch(() => {})
+  useEffect(() => { load(); const t = setInterval(load, 2500); return () => clearInterval(t) }, [])
+  if (!d) return null
+  const save = (o: { enabled?: boolean; appId?: string }) => api.discordSet(o).then(v => { setD(v); toast(o.enabled === false ? 'Discord-Status aus' : 'Gespeichert') }).catch(e => toast(e.message))
+  return <>
+    <Row l="Aktuellen Titel in Discord zeigen"><Sw on={d.enabled} set={b => save(id !== d.appId ? { enabled: b, appId: id } : { enabled: b })} label="Discord-Status" /></Row>
+    <Row l="Application-ID"><input className="sel" aria-label="Application-ID" inputMode="numeric" placeholder="17 bis 20 Ziffern" value={id} onChange={e => setId(e.target.value.replace(/\D/g, '').slice(0, 20))} onBlur={() => { if (id !== d.appId) save({ appId: id }) }} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} style={{ width: 240, userSelect: 'text' }} /></Row>
+    <Row l="Status"><Val>{DISCORD_STATUS[d.status] || d.status}{d.error ? `: ${d.error}` : ''}</Val></Row>
+  </>
 }
 
 export default function SettingsView({ go }: { go: (r: { k: 'setup'; only?: 'storage' }) => void }) {
@@ -77,6 +92,8 @@ export default function SettingsView({ go }: { go: (r: { k: 'setup'; only?: 'sto
           <Row l="Server ändern"><button className="chip" onClick={() => go({ k: 'setup' })}>Einrichtung öffnen</button></Row>
           <Row l="Bibliothek neu laden"><button className="chip" onClick={() => { toast('Bibliothek wird neu geladen …'); api.refresh().then(() => reloadLib()).then(() => toast('Bibliothek neu geladen')).catch(e => toast(e.message)) }}>Neu laden</button></Row>
         </>}
+
+        {sec === 'Discord' && <DiscordPane />}
 
         {sec === 'System' && <>
           <Row l="Beim Schließen in den Tray minimieren"><Sw on={tray} set={setTray} label="Tray" /></Row>

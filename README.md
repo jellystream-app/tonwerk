@@ -13,6 +13,7 @@ Tonwerk ist ein Client. Es bringt keine Musik mit. Du brauchst einen eigenen [Je
 - Import von Spotify-Playlists und Lieblingssongs (CSV von Exportify oder der offizielle Datenexport)
 - Warteschlange mit Drag and Drop, Überblenden, Gapless-Vorladen, 10-Band-Equalizer, Tempo, Einschlaf-Timer
 - Songtexte, auch synchronisiert, Vollbild-Player
+- Discord-Status „Hört …“ mit Titel, Künstler, Cover und Zeitleiste (aus, bis du ihn einschaltest)
 - Kommandopalette (Strg+K), Rechtsklick-Menüs, Mehrfachauswahl
 - Looks: Aurora, Graphit, OLED, Hell, Akzentfarbe aus dem Cover
 - Plugins mit eigenen Seiten, Songtext- und Musikquellen, Ereignissen und Themes ([Anleitung](docs/PLUGINS.md), [Marktplatz](docs/MARKETPLACE.md))
@@ -67,6 +68,17 @@ Alles lässt sich in der Oberfläche einstellen. Zusätzlich liest Tonwerk die D
 
 Prozess-Umgebungsvariablen haben Vorrang vor der Datei.
 
+## Discord-Status
+
+Unter **Einstellungen → Discord** schaltest du ein, dass dein aktueller Titel in Discord erscheint („Hört …“ mit Zeitleiste). Der Status ist standardmäßig **aus**.
+
+Du brauchst eine eigene **Application-ID**: Im [Discord Developer Portal](https://discord.com/developers/applications) eine Anwendung anlegen. Ihr Name erscheint in der Anzeige, zum Beispiel „Tonwerk“. Die ID (17 bis 20 Ziffern) trägst du in Tonwerk ein. Zum Testen am besten ein zweites Konto oder einen privaten Server verwenden.
+
+- **Was Discord erfährt:** Titel, Künstler, Album, die Zeitleiste und ein Cover. Das ist für deine Freunde und Server-Mitglieder je nach deinen Datenschutz-Einstellungen in Discord sichtbar.
+- **Cover:** Discord lädt Bilder selbst und braucht dafür öffentlich erreichbare Adressen. Dein Jellyfin-Server ist das in der Regel nicht, und seine Adressen enthalten einen Zugangsschlüssel, der **nie** an Discord geht. Tonwerk sucht stattdessen zu jedem Titel ein Cover bei iTunes und YouTube Music, beide gleichzeitig, der schnellere gültige Treffer gewinnt. Titel und Künstler müssen dabei übereinstimmen, sonst bleibt das Cover leer. Das Ergebnis wird gemerkt.
+- **Pause:** Ein pausierter Titel bleibt 15 Sekunden sichtbar, danach verschwindet der Status.
+- **Linux:** Tonwerk sucht den Socket von Discord im Laufzeitordner, bei Flatpak und Snap im jeweiligen Unterordner. Mit `TONWERK_DISCORD_IPC_DIR` lässt sich ein anderer Ordner angeben.
+
 ## Plugins
 
 Plugins laufen abgeschottet und bekommen nur Rechte, die du bei der Installation bestätigst. Wie man eigene schreibt, steht in [docs/PLUGINS.md](docs/PLUGINS.md). Beispiele liegen in `examples/plugins/`.
@@ -83,7 +95,7 @@ npm test                                      # Tests für Plugin-Sicherheit und
 
 ## Datenschutz
 
-Tonwerk sendet nichts an den Entwickler und enthält keine Telemetrie. Es spricht mit deinem Jellyfin-Server, mit YouTube Music und den Google-Servern dahinter (Suche, Wiedergabe, Künstlerseiten, Bilder; über `ytmusicapi` und `yt-dlp`) und mit `lrclib.net` für Songtexte, jeweils nur, wenn du die Funktion nutzt. Plugins können zusätzlich zu den Hosts sprechen, die du bei der Installation bestätigst.
+Tonwerk sendet nichts an den Entwickler und enthält keine Telemetrie. Es spricht mit deinem Jellyfin-Server, mit YouTube Music und den Google-Servern dahinter (Suche, Wiedergabe, Künstlerseiten, Bilder; über `ytmusicapi` und `yt-dlp`) und mit `lrclib.net` für Songtexte, jeweils nur, wenn du die Funktion nutzt. Schaltest du den Discord-Status ein, spricht Tonwerk außerdem mit dem lokalen Discord-Programm und fragt `itunes.apple.com` und YouTube Music nach Covern (dabei gehen Titel und Künstler an diese Dienste). Plugins können zusätzlich zu den Hosts sprechen, die du bei der Installation bestätigst.
 
 ## Lizenz
 
