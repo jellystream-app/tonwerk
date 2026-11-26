@@ -16,13 +16,18 @@ CREATE TABLE IF NOT EXISTS downloads (tid TEXT PRIMARY KEY, path TEXT, title TEX
 CREATE TABLE IF NOT EXISTS yt_likes (vid TEXT PRIMARY KEY, meta TEXT, ts INTEGER);
 `)
 
+// Spalten nachrüsten (ältere Datenbanken haben sie nicht, alte Einträge bleiben leer)
+{ const cols = db.prepare('PRAGMA table_info(events)').all().map(c => c.name)
+  if (!cols.includes('title')) db.exec('ALTER TABLE events ADD COLUMN title TEXT')
+  if (!cols.includes('album')) db.exec('ALTER TABLE events ADD COLUMN album TEXT') }
+
 const q = {
   getKv: db.prepare('SELECT v FROM kv WHERE k=?'),
   setKv: db.prepare('INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v'),
   getC: db.prepare('SELECT v,ts FROM cache WHERE k=?'),
   setC: db.prepare('INSERT INTO cache(k,v,ts) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, ts=excluded.ts'),
-  addEv: db.prepare('INSERT INTO events(ts,tid,artist,type,pos,dur) VALUES(?,?,?,?,?,?)'),
-  evAll: db.prepare('SELECT ts,tid,artist,type,pos,dur FROM events'),
+  addEv: db.prepare('INSERT INTO events(ts,tid,artist,type,pos,dur,title,album) VALUES(?,?,?,?,?,?,?,?)'),
+  evAll: db.prepare('SELECT ts,tid,artist,type,pos,dur,title,album FROM events'),
   dlAll: db.prepare('SELECT * FROM downloads ORDER BY ts DESC'),
   dlGet: db.prepare('SELECT * FROM downloads WHERE tid=?'),
   dlSet: db.prepare('INSERT OR REPLACE INTO downloads(tid,path,title,artist,album,ts,meta) VALUES(?,?,?,?,?,?,?)'),
@@ -36,7 +41,7 @@ const cset = (k, v) => { q.setC.run(k, JSON.stringify(v), Date.now()) }
 
 module.exports = {
   DIR, kv, setKv, cget, cset,
-  addEvent: (tid, artist, type, pos, dur) => q.addEv.run(Date.now(), tid, artist || '', type, pos || 0, dur || 0),
+  addEvent: (tid, artist, type, pos, dur, title, album) => q.addEv.run(Date.now(), tid, artist || '', type, pos || 0, dur || 0, title ? String(title).slice(0, 200) : null, album ? String(album).slice(0, 200) : null),
   events: () => q.evAll.all(),
   downloads: () => q.dlAll.all(),
   download: tid => q.dlGet.get(tid),

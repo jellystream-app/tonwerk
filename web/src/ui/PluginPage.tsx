@@ -22,6 +22,7 @@ export default function PluginPage({ pluginId, pageId }: { pluginId: string; pag
   const [err, setErr] = useState('')
   const pl = usePlayer()
   const calls = useRef({ n: 0, t: 0 })
+  const imgs = useRef(new Map<string, Promise<string>>())
 
   useEffect(() => { const f = () => api.pluginList().then(l => setP(l.find(x => x.id === pluginId) || null)).catch(() => setP(null)); f(); return window.tw.on('plugins', f) }, [pluginId])
   const page = p?.pages.find(x => x.id === pageId)
@@ -47,6 +48,24 @@ export default function PluginPage({ pluginId, pageId }: { pluginId: string; pag
           case 'player.state': need('player'); return reply(true, snapshot())
           case 'control.play': { need('control'); const l = await api.library(); const t = l.tracks.find(x => x.id === String(a[0])); if (!t) throw new Error('Titel nicht in der Bibliothek'); play([t], 0); return reply(true, true) }
           case 'control.queue': case 'control.playNext': { need('control'); const l = await api.library(); const t = l.tracks.find(x => x.id === String(a[0])); if (!t) throw new Error('Titel nicht in der Bibliothek'); m.method === 'control.queue' ? addToQueue(t) : addNext(t); return reply(true, true) }
+          case 'image': {
+            // Die Seite wählt nur unter Bild-IDs der Bibliothek (32 Hex-Zeichen). Die Adresse baut die App selbst, die Seite kann so nichts abfragen.
+            need('library')
+            const id = String(a[0]); if (!/^jf:[0-9a-f]{32}$/i.test(id)) throw new Error('Ungültige Bild-ID')
+            const w = [64, 128, 300, 400, 640].find(s => s >= Number(a[1])) || 640
+            const key = id + '@' + w
+            let pr = imgs.current.get(key)
+            if (!pr) {
+              pr = fetch(`tw://img/${encodeURIComponent(id)}?w=${w}`).then(async r => {
+                if (!r.ok) throw new Error('Kein Bild vorhanden')
+                const b = await r.blob(); if (b.size > 700 * 1024) throw new Error('Bild ist zu groß')
+                return await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(new Error('Bild nicht lesbar')); fr.readAsDataURL(b) })
+              })
+              imgs.current.set(key, pr)
+              pr.catch(() => imgs.current.delete(key))
+            }
+            return reply(true, await pr)
+          }
           case 'control.toggle': need('control'); toggle(); return reply(true, true)
           case 'control.next': need('control'); next(); return reply(true, true)
           case 'control.previous': need('control'); previous(); return reply(true, true)

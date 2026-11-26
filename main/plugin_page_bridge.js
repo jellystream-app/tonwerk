@@ -38,6 +38,8 @@
   window.tw = Object.freeze({
     apiVersion: 1,
     ready,
+    // Cover als data:-Adresse (Berechtigung "library"). Nur Bild-IDs aus der Bibliothek ("jf:…"), nie Adressen. size: 64, 128, 300, 400 oder 640
+    image: (id, size) => call('image', String(id), Number(size) || 128),
     // Daten (Berechtigung "library" bzw. "history")
     library: () => call('library'),
     history: opts => call('history', opts || {}),

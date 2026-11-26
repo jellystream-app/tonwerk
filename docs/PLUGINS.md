@@ -117,7 +117,8 @@ Auf einer Seite gibt es das Objekt `tw`. Jeder Aufruf geht an Tonwerk und liefer
 |---|---|---|
 | `await tw.ready` | – | `{ permissions, settings }`, warten bevor andere Aufrufe kommen |
 | `tw.library()` | `library` | `{ tracks, albums, artists, playlists }` (nur Metadaten, keine Zugangsdaten) |
-| `tw.history({ since, limit })` | `history` | Hörereignisse `{ ts, tid, artist, type, pos, dur }`, `type` ist `complete`, `skip` oder `like`. `since` in Millisekunden, `limit` höchstens 50000 |
+| `tw.history({ since, limit })` | `history` | Hörereignisse `{ ts, tid, artist, type, pos, dur, title, album }`, `type` ist `complete`, `partial`, `skip` oder `like`. `title` und `album` fehlen bei älteren Einträgen, die vor dieser Erweiterung aufgezeichnet wurden. `since` in Millisekunden, `limit` höchstens 50000 |
+| `tw.image(id, größe)` | `library` | Cover als `data:`-Adresse. `id` ist das Feld `cover` eines Titels, Albums oder Künstlers aus `tw.library()` (nur Jellyfin-Bilder). `größe`: 64, 128, 300, 400 oder 640. Höchstens 700 KB pro Bild |
 | `tw.player.state()` | `player` | `{ track, playing, position, duration, volume, muted, shuffle, repeat }` |
 | `tw.player.on(fn)` | `player` | `fn(zustand)` bei Änderungen, mindestens einmal pro Sekunde |
 | `tw.control.play(id)`, `.queue(id)`, `.playNext(id)` | `control` | Titel aus der Bibliothek abspielen oder einreihen |
@@ -144,7 +145,7 @@ Eine Seite läuft in einem abgeschotteten Rahmen (`sandbox`, eigene Herkunft, ei
 - **Nicht möglich:** Zugriff auf die App oder andere Plugins, `localStorage`, Cookies, direkte Netzwerkanfragen (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`), Bilder und Skripte von außen, Rahmen, Formulare, Pop-ups, Downloads, Web Worker aus fremden Quellen, Kamera, Mikrofon, Standort, Zwischenablage
 - **Netzwerk:** nur über `tw.fetch` und nur zu bestätigten Hosts
 
-Die Seite hat kein Zugriff auf die Bild- und Audio-Adressen der App (`tw://…`). Deshalb gibt es keine Titelbilder aus der Bibliothek. Willst du Cover zeigen, brauchst du `tw.fetch` zu einem Host, der Bilder liefert, und zeigst sie als `data:`-Adresse.
+Die Seite hat keinen Zugriff auf die Bild- und Audio-Adressen der App (`tw://…`). Cover aus der Bibliothek holst du mit `tw.image(id, größe)`. Bilder von anderen Quellen brauchen `tw.fetch` zu einem freigegebenen Host und werden als `data:`-Adresse gezeigt.
 
 ## Wie ein Plugin läuft
 

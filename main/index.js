@@ -334,9 +334,9 @@ H('radio', async id => {
   const mix = localRadio(id); if (mix.length) return mix
   return []
 })
-H('event', (tid, artist, type, pos, dur) => {
+H('event', (tid, artist, type, pos, dur, title, album) => {
   { const t = lib.tracks.find(x => x.id === tid) || lastPlayed; if (t && t.id === tid) plugins.trackEnd(t, pos, dur, type) }
-  store.addEvent(tid, artist, type, pos, dur); if (tid.startsWith('jf:') && type === 'complete') jf.markPlayed(tid.slice(3)).catch(() => {}) })
+  store.addEvent(tid, artist, type, pos, dur, title, album); if (tid.startsWith('jf:') && type === 'complete') jf.markPlayed(tid.slice(3)).catch(() => {}) })
 // Stream-URLs der nächsten YouTube-Titel schon auflösen, bevor sie dran sind
 H('prefetch', ids => yt.prefetch((ids || []).filter(i => String(i).startsWith('yt:')).map(i => i.slice(3)).slice(0, 4)))
 H('jfStart', id => jf.reportStart(id.slice(3)).catch(() => {}))
@@ -349,7 +349,7 @@ H('fav', async (t, on) => {
   const lt = lib.tracks.find(x => x.id === t.id); if (lt) lt.fav = on
   if (t.id.startsWith('jf:')) jf.setFav(t.id.slice(3), on).catch(() => {})
   if (t.src === 'yt') { const ft = store.kv('favTracks', []).filter(x => x.id !== t.id); if (on) ft.push(t); store.setKv('favTracks', ft) }
-  if (on) store.addEvent(t.id, t.artist, 'like', 0, 0)
+  if (on) store.addEvent(t.id, t.artist, 'like', 0, 0, t.title, t.album)
   return allFavs()
 })
 // YouTube-Titel unter den Favoriten (Jellyfin-Version hat Vorrang, sobald vorhanden und favorisiert)
