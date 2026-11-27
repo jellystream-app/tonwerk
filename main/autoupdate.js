@@ -10,7 +10,7 @@ function explain(e) {
   const m = String((e && (e.code || e.message)) || e || '')
   if (/ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|net::ERR_|getaddrinfo|socket hang up/i.test(m)) return { offline: true, text: 'Keine Verbindung zu GitHub' }
   if (/EACCES|EPERM|EROFS/i.test(m)) return { offline: false, text: 'Keine Schreibrechte auf die AppImage-Datei' }
-  if (/404|Cannot find latest|latest-linux\.yml/i.test(m)) return { offline: false, text: 'Noch keine Veröffentlichung mit Update-Datei gefunden' }
+  if (/404|No published versions|Cannot find latest|latest-linux\.yml/i.test(m)) return { offline: false, text: 'Noch keine Veröffentlichung mit Update-Datei gefunden' }
   if (/403|429|rate limit/i.test(m)) return { offline: true, text: 'GitHub begrenzt gerade die Anfragen' }
   return { offline: false, text: m.replace(/\s+/g, ' ').replace(/\/[^\s:]+/g, '<pfad>').slice(0, 160) || 'Unbekannter Fehler' }
 }
@@ -27,6 +27,7 @@ function create({ updater, version, packaged, appimage, send = () => {}, enabled
     updater.autoInstallOnAppQuit = false // installiert wird nur auf Knopfdruck
     updater.allowPrerelease = false
     updater.allowDowngrade = false
+    updater.logger = { info: m => log(String(m)), warn: m => log(String(m)), error: m => log(String(m && m.message || m).split('\n')[0]), debug: () => {} }
     try { updater.setFeedURL(REPO) } catch (e) { log('Feed: ' + e.message) }
     updater.on('checking-for-update', () => set({ state: 'checking', error: '', note: '' }))
     updater.on('update-available', i => set({ state: 'downloading', latest: String(i && i.version || ''), percent: 0 }))

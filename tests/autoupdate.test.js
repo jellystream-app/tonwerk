@@ -75,3 +75,6 @@ test('keine zwei Prüfungen gleichzeitig', async () => {
   await Promise.all([c.check(true), c.check(true)])
   assert.equal(u.calls, 1)
 })
+test('noch kein Release: sauberer Hinweis statt Fehlertext', () => {
+  assert.match(au.explain(new Error('No published versions on GitHub')).text, /Noch keine Veröffentlichung/)
+})
