@@ -79,6 +79,11 @@ Du brauchst eine eigene **Application-ID**: Im [Discord Developer Portal](https:
 - **Pause:** Ein pausierter Titel bleibt 15 Sekunden sichtbar, danach verschwindet der Status.
 - **Linux:** Tonwerk sucht den Socket von Discord im Laufzeitordner, bei Flatpak und Snap im jeweiligen Unterordner. Mit `TONWERK_DISCORD_IPC_DIR` lässt sich ein anderer Ordner angeben.
 
+## Updates und Fehlerberichte
+
+- **Updates:** Unter **Einstellungen → System** prüft Tonwerk, ob bei GitHub eine neuere Version veröffentlicht ist, und zeigt es an. Es lädt nichts herunter und installiert nichts, der Knopf „Öffnen“ führt nur auf die Release-Seite dieses Projekts. Beim Start wird einmal geprüft, jede neue Version wird nur einmal gemeldet. Abschaltbar. Dabei geht eine Anfrage an `api.github.com`, ohne persönliche Angaben außer der üblichen Verbindung.
+- **Diagnose:** Der Knopf **Erstellen** sammelt Version, System, vorhandene Werkzeuge (`yt-dlp`, `ffmpeg`, Python-Pakete), Plugins mit Berechtigungen und die letzten Zeilen des Programmprotokolls. Adressen, Rechner- und Benutzernamen, Pfade, Konten, IP-Adressen, Schlüssel und Kennungen werden entfernt. Titel- und Playlist-Namen kann Tonwerk in Meldungen nicht zuverlässig erkennen, **lies den Bericht deshalb vor dem Absenden durch**. Er wird nirgends hin gesendet, du kopierst ihn selbst.
+
 ## Plugins
 
 Plugins laufen abgeschottet und bekommen nur Rechte, die du bei der Installation bestätigst. Wie man eigene schreibt, steht in [docs/PLUGINS.md](docs/PLUGINS.md). Beispiele liegen in `examples/plugins/`.

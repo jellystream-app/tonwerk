@@ -1,4 +1,8 @@
 // Tonwerk – Electron-Main: Fenster, Tray, Protokoll tw://, IPC. Kein offener Port.
+const diag = require('./diag')
+const runLog = diag.createLog(200); runLog.hook(console)
+process.on('uncaughtException', e => { try { console.error('Unbehandelter Fehler:', e && e.stack || e) } catch { /* nie stören */ } })
+process.on('unhandledRejection', e => { try { console.error('Unbehandeltes Versprechen:', e && e.stack || e) } catch { /* nie stören */ } })
 const { app, BrowserWindow, session, dialog, protocol, net, ipcMain, Tray, Menu, Notification, nativeImage, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
@@ -128,7 +132,7 @@ async function refreshLib() {
 }
 function loadLib() {
   const c = store.cget('lib'); if (c) lib = c.v          // sofortiger Start mit letztem Stand
-  libReady = refreshLib().catch(e => { console.error('Bibliothek:', e.message); return lib })
+  libReady = refreshLib().catch(e => { console.error('Bibliothek:', diag.why(e)); return lib })
   return libReady
 }
 
@@ -213,7 +217,7 @@ let ytLikes = []
 async function loadYtLikes() {
   const c = store.cget('ytlikes'); if (c) ytLikes = c.v
   if (!cfg.YT_COOKIES) return
-  try { ytLikes = await yt.likes(300); store.cset('ytlikes', ytLikes) } catch (e) { console.error('YT-Likes:', e.message.slice(0, 120)) }
+  try { ytLikes = await yt.likes(300); store.cset('ytlikes', ytLikes) } catch (e) { console.error('YT-Likes:', diag.why(e, 160)) }
 }
 
 function signals() {
@@ -274,7 +278,7 @@ H('setupLogin', async (url, user, pass) => {
   const r = await jf.login(url, user, pass)
   cfg.save({ JELLYFIN_URL: r.url, JELLYFIN_TOKEN: r.token, JELLYFIN_USERID: r.userId })
   jf.resetBase(); lib = { tracks: [], albums: [], artists: [], playlists: [] }
-  libReady = refreshLib().catch(e => { console.error('Bibliothek:', e.message); return lib })
+  libReady = refreshLib().catch(e => { console.error('Bibliothek:', diag.why(e)); return lib })
   return { user: r.user, server: r.url }
 })
 H('setupStorage', async (mode, o = {}) => {
@@ -301,6 +305,32 @@ H('pickSocket', async () => {
   return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0]
 })
 H('pickDir', async () => { const r = await dialog.showOpenDialog(win, { title: 'Ordner wählen', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0] })
+// ---------- Diagnose und Update-Hinweis ----------
+const installKind = () => (process.env.APPIMAGE ? 'AppImage' : app.isPackaged ? 'Paket' : 'Quellcode')
+H('diagnose', async () => {
+  const [ytdlp, ffmpeg, python, pylibs] = await Promise.all([diag.probe(cfg.YTDLP, ['--version']), diag.probe('ffmpeg', ['-version']), diag.probe('python3', ['--version']), diag.probe('python3', ['-c', 'import ytmusicapi, mutagen; print("ytmusicapi und mutagen vorhanden")'])])
+  const pl = await Promise.resolve(plugins.summary())
+  const rep = diag.buildReport({
+    version: app.getVersion(), install: installKind(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node,
+    distro: diag.distro(), platform: process.platform, release: require('os').release(), arch: process.arch, cpus: require('os').cpus().length, memGb: Math.round(require('os').totalmem() / 1073741824),
+    session: process.env.XDG_SESSION_TYPE || '', desktop: process.env.XDG_CURRENT_DESKTOP || '', locale: app.getLocale(),
+    jellyfin: jf.enabled(), tracks: lib.tracks.length, sync: cfg.SYNC_BACKEND === 'pct' ? 'ssh' : cfg.SYNC_BACKEND,
+    discord: { ...discordCfg(), ...discord.status() },
+    tools: { ytdlp, ffmpeg, python, pylibs }, plugins: pl,
+    log: runLog.lines(),                                              // nur Meldungen der App selbst; Plugin-Protokolle liegen getrennt und gehören nie in den Bericht
+  })
+  return rep
+})
+H('diagnoseCopy', text => { const { clipboard } = require('electron'); clipboard.writeText(String(text || '').slice(0, 60000)); return true })
+let updateCache = { at: 0, v: null }
+H('updateCheck', async force => {
+  if (!force && updateCache.v && Date.now() - updateCache.at < 6 * 3600 * 1000) return updateCache.v
+  const fetchJson = async u => { const r = await fetch(u, { headers: { 'User-Agent': 'Tonwerk/' + app.getVersion(), Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) }); let body = null; try { body = await r.json() } catch { /* leer */ } return { status: r.status, body } }
+  const r = await require('./updates').check({ fetchJson, current: app.getVersion() })
+  if (r.state !== 'error') updateCache = { at: Date.now(), v: r }
+  return r
+})
+H('openRelease', url => { const u = require('./updates').releaseUrl(url) || require('./updates').FALLBACK_PAGE; shell.openExternal(u); return true })
 H('fullscreen', on => { win.setFullScreen(!!on); return win.isFullScreen() })
 H('cfg', () => ({ jellyfin: jf.enabled(), musicDir: cfg.MUSIC_DIR, sync: upload.configured(), syncBackend: cfg.SYNC_BACKEND === 'pct' ? 'ssh' : cfg.SYNC_BACKEND, syncTarget: cfg.SYNC_BACKEND === 'dir' ? cfg.SYNC_DIR : (cfg.SYNC_BACKEND === 'pct' || cfg.SYNC_BACKEND === 'ssh') ? `${cfg.SYNC_HOST}:${cfg.SYNC_REMOTE_DIR}` : '', version: app.getVersion() }))
 H('profile', async () => {
@@ -348,13 +378,13 @@ H('search', async q => {
   const local = lib.tracks.filter(t => (t.title + ' ' + t.artist + ' ' + t.album).toLowerCase().includes(ql)).slice(0, 25)
   const albums = lib.albums.filter(a => (a.title + ' ' + a.artist).toLowerCase().includes(ql)).slice(0, 12)
   const artists = lib.artists.filter(a => a.name.toLowerCase().includes(ql)).slice(0, 8)
-  let ytr = []; try { ytr = await yt.search(q) } catch (e) { console.error('YT-Suche:', e.message) }
+  let ytr = []; try { ytr = await yt.search(q) } catch (e) { console.error('YT-Suche:', diag.why(e)) }
   const have = t => dl.isDuplicate(t, lib.tracks)
   ytr = ytr.map(t => ({ ...t, inLib: have(t) }))
   return { tracks: local, albums, artists, yt: ytr }
 })
 H('searchYt', async q => {
-  const [ytr, pl] = await Promise.all([yt.search(q).catch(e => { console.error('YT-Suche:', e.message); return [] }), plugins.searchSources(q).catch(() => [])])
+  const [ytr, pl] = await Promise.all([yt.search(q).catch(e => { console.error('YT-Suche:', diag.why(e)); return [] }), plugins.searchSources(q).catch(() => [])])
   return [...ytr.map(t => ({ ...t, inLib: dl.isDuplicate(t, lib.tracks) })), ...pl]
 })
 H('ytAlbum', bid => yt.album(bid))

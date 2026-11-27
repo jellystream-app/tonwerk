@@ -52,6 +52,32 @@ function DiscordPane() {
   </>
 }
 
+function SystemPane({ version, tray, setTray }: { version?: string; tray: boolean; setTray: (b: boolean) => void }) {
+  const [upd, setUpd] = useState<{ state: string; latest: string; url: string; error: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [rep, setRep] = useState('')
+  const [auto, setAuto] = useKv('updateCheck', true)
+  const check = (force: boolean) => { setBusy(true); api.updateCheck(force).then(setUpd).catch(e => setUpd({ state: 'error', latest: '', url: '', error: e.message })).finally(() => setBusy(false)) }
+  useEffect(() => { if (auto) check(false) }, [auto]) // eslint-disable-line react-hooks/exhaustive-deps
+  const say = !upd ? '' : upd.state === 'new' ? `Version ${upd.latest} ist verfügbar` : upd.state === 'current' ? 'Aktuell' : upd.state === 'none' ? 'Keine Veröffentlichung gefunden' : upd.error
+  const make = () => api.diagnose().then(setRep).catch(e => toast(e.message))
+  return <>
+    <Row l="Beim Schließen in den Tray minimieren"><Sw on={tray} set={setTray} label="Tray" /></Row>
+    <Row l="Version"><Val>{version}</Val></Row>
+    <Row l="Beim Start nach Updates suchen"><Sw on={auto} set={setAuto} label="Nach Updates suchen" /></Row>
+    <Row l="Updates"><span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+      <Val>{busy ? 'Prüfe …' : say}</Val>
+      {upd?.state === 'new' && <button className="chip on" onClick={() => api.openRelease(upd.url)}>Öffnen</button>}
+      <button className="chip" disabled={busy} onClick={() => check(true)}>Jetzt prüfen</button>
+    </span></Row>
+    <Row l="Diagnose"><span style={{ display: 'flex', gap: 12 }}>
+      <button className="chip" onClick={make}>Erstellen</button>
+      {rep && <button className="chip on" onClick={() => api.diagnoseCopy(rep).then(() => toast('Diagnose kopiert'))}>Kopieren</button>}
+    </span></Row>
+    {rep && <pre aria-label="Diagnose" style={{ margin: '4px 0 0', padding: 12, maxHeight: 340, overflow: 'auto', fontSize: 12, lineHeight: 1.55, whiteSpace: 'pre-wrap', userSelect: 'text', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 6 }}>{rep}</pre>}
+  </>
+}
+
 export default function SettingsView({ go }: { go: (r: { k: 'setup'; only?: 'storage' }) => void }) {
   const [sec, setSec] = useState<Sec>('Aussehen')
   const p = usePlayer(); const th = useTheme()
@@ -111,10 +137,7 @@ export default function SettingsView({ go }: { go: (r: { k: 'setup'; only?: 'sto
 
         {sec === 'Discord' && <DiscordPane />}
 
-        {sec === 'System' && <>
-          <Row l="Beim Schließen in den Tray minimieren"><Sw on={tray} set={setTray} label="Tray" /></Row>
-          <Row l="Version"><Val>{cfg?.version}</Val></Row>
-        </>}
+        {sec === 'System' && <SystemPane version={cfg?.version} tray={tray} setTray={setTray} />}
 
         {sec === 'Tastenkürzel' && <div className="kb" style={{ paddingTop: 8 }}>
           <span>Kommandopalette</span><b><kbd className="k">Strg</kbd><kbd className="k">K</kbd></b>

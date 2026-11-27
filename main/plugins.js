@@ -324,6 +324,7 @@ module.exports = function create({ store, dataDir, getWin, notifyUI, getLibrary,
   H('pluginSources', () => [...wins].filter(([, r]) => r.ready && r.source).length)
 
   return {
+    summary() { return readInstalled().map(x => ({ id: x.id, version: x.version || '', enabled: !!enabled()[x.id], running: !!(wins.get(x.id) && wins.get(x.id).ready), permissions: x.permissions || [], error: x.error || '' })) },
     startAll() { session.defaultSession.protocol.handle('twplugin', servePage); guardWindow(); for (const p of readInstalled()) if (enabled()[p.id] && !p.error) start(p) },
     stopAll() { for (const id of [...wins.keys()]) stop(id) },
     trackStart(t) { if (!t || current.id === t.id || !hasListeners()) { if (t) current.id = t.id; return } current.id = t.id; emit('track:start', { track: slim(t) }) },

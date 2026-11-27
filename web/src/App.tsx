@@ -76,9 +76,16 @@ export default function App() {
     api.cfg().then(async c => { if (!c.jellyfin && (await api.kv('setupSkipped', false)) !== true) go({ k: 'setup' }) }).catch(() => {})
     const applyThemes = () => api.pluginThemes().then(css => { let el = document.getElementById('tw-plugin-themes'); if (!el) { el = document.createElement('style'); el.id = 'tw-plugin-themes'; document.head.appendChild(el) } el.textContent = css }).catch(() => {})
     const loadPages = () => api.pluginList().then(l => setPlugPages(l.filter(p => p.enabled && !p.needsApproval && !p.error).flatMap(p => p.pages.map(g => ({ pid: p.id, pname: p.name, id: g.id, title: g.title }))))).catch(() => {})
+    // Update-Hinweis: einmal pro Start, nur wenn eingeschaltet, nur wenn eine neuere Version da ist, und jede Version nur einmal melden
+    const upd = setTimeout(() => api.kv('updateCheck', true).then(async on => {
+      if (on === false) return
+      const r = await api.updateCheck(false); if (r.state !== 'new') return
+      if ((await api.kv('updateSeen', '')) === r.latest) return
+      api.setKv('updateSeen', r.latest); setToastMsg(`Tonwerk ${r.latest} ist verfügbar (Einstellungen → System)`)
+    }).catch(() => {}), 8000)
     applyThemes(); loadPages(); const offPl = window.tw.on('plugins', () => { applyThemes(); loadPages() })
     api.library().then(setLib).catch(e => setToastMsg('Bibliothek: ' + e.message))
-    return () => { clearTimeout(tm); offPl() }
+    return () => { clearTimeout(tm); clearTimeout(upd); offPl() }
   }, [])
   useEffect(() => { setDynamicFrom(t ? coverUrl(t, 64) : '') }, [t?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { api.playing(t).catch(() => {}) }, [t?.id]) // eslint-disable-line react-hooks/exhaustive-deps
