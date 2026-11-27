@@ -106,10 +106,39 @@ function load(d: Deck, t: Track) {
   d.a.load()
 }
 
+// Cover für die Medien-Sitzung des Systems (Widgets, Sperrbildschirm, Mediatasten-Anzeige). Das System kann keine tw://-Adressen laden,
+// deshalb wird das Bild einmal geholt und als data:-Adresse übergeben. Chromium legt daraus selbst eine Datei an und reicht sie weiter.
+const sysArt = new Map<string, Promise<string>>()
+function systemArt(t: Track): Promise<string> {
+  const key = t.coverUrl ? 'u:' + t.coverUrl : 'i:' + t.cover
+  let p = sysArt.get(key)
+  if (!p) {
+    const urls = [t.cover && `tw://img/${encodeURIComponent(t.cover)}?w=512`, t.coverUrl && `tw://img/url:${encodeURIComponent(t.coverUrl)}?w=512`, t.albumArtist && `tw://img/art:${encodeURIComponent(t.albumArtist)}?w=512`].filter(Boolean) as string[]
+    p = (async () => {
+      for (const u of urls) {
+        try {
+          const r = await fetch(u); if (!r.ok) continue
+          const b = await r.blob(); if (b.size < 200 || b.size > 1.5 * 1024 * 1024 || !/^image\//.test(b.type)) continue
+          return await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(new Error('lesen')); fr.readAsDataURL(b) })
+        } catch { /* nächste Quelle */ }
+      }
+      return ''
+    })()
+    sysArt.set(key, p); if (sysArt.size > 40) sysArt.delete(sysArt.keys().next().value as string)
+    p.then(v => { if (!v) sysArt.delete(key) })                           // Misserfolge nicht merken: beim nächsten Mal erneut versuchen
+  }
+  return p
+}
+let metaSeq = 0
 function setMeta(t: Track) {
   api.playing(t).catch(() => {})
   if (!navigator.mediaSession) return
-  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album })
+  const my = ++metaSeq
+  navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album })      // sofort ohne Bild, damit Titel nie warten
+  systemArt(t).then(src => {
+    if (!src || my !== metaSeq || !navigator.mediaSession) return                                              // inzwischen ein anderer Titel
+    navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album, artwork: [{ src, sizes: '512x512', type: src.slice(5, src.indexOf(';')) || 'image/png' }] })
+  }).catch(() => {})
 }
 
 // Nächsten Titel im inaktiven Deck vorladen (Gapless) und die Stream-URLs der folgenden YouTube-Titel im Hintergrund auflösen
