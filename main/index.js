@@ -180,7 +180,7 @@ const coverFinder = require('./covers').create({
   fetchJson: async u => { const r = await fetch(u, { headers: { 'User-Agent': 'Tonwerk/1.0' }, signal: AbortSignal.timeout(5000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() },
   ytSearch: q => yt.search(q),
 })
-const discordCfg = () => ({ enabled: store.kv('discordOn', false) === true, appId: String(store.kv('discordAppId', '') || '') })
+const discordCfg = () => ({ enabled: store.kv('discordOn', false) === true, appId: String(store.kv('discordAppId', '') || ''), socket: String(store.kv('discordSocket', '') || '') })
 let dState = { track: null, playing: false, pos: 0, dur: 0, at: 0 }, dSeq = 0
 const coverMemo = new Map()                                              // Titel-ID -> aufgelöste Adresse ('' = keine gefunden), nur im Speicher
 const dNow = () => ({ ...dState, pos: dState.pos + (dState.playing ? (Date.now() - dState.at) / 1000 : 0) })   // Position zum Sendezeitpunkt
@@ -295,6 +295,11 @@ H('setupStorage', async (mode, o = {}) => {
   cfg.save({ TONWERK_SYNC_BACKEND: '' }); return {}
 })
 H('pickFile', async () => { const r = await dialog.showOpenDialog(win, { title: 'SSH-Schlüssel wählen', defaultPath: path.join(os.homedir(), '.ssh'), properties: ['openFile', 'showHiddenFiles'] }); return r.canceled ? '' : r.filePaths[0] })
+H('pickSocket', async () => {
+  const x = process.env.XDG_RUNTIME_DIR || ''
+  const r = await dialog.showOpenDialog(win, { title: 'Discord-Socket oder Ordner wählen', defaultPath: x || undefined, properties: ['openFile', 'openDirectory', 'showHiddenFiles'] })
+  return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0]
+})
 H('pickDir', async () => { const r = await dialog.showOpenDialog(win, { title: 'Ordner wählen', properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0] })
 H('fullscreen', on => { win.setFullScreen(!!on); return win.isFullScreen() })
 H('cfg', () => ({ jellyfin: jf.enabled(), musicDir: cfg.MUSIC_DIR, sync: upload.configured(), syncBackend: cfg.SYNC_BACKEND === 'pct' ? 'ssh' : cfg.SYNC_BACKEND, syncTarget: cfg.SYNC_BACKEND === 'dir' ? cfg.SYNC_DIR : (cfg.SYNC_BACKEND === 'pct' || cfg.SYNC_BACKEND === 'ssh') ? `${cfg.SYNC_HOST}:${cfg.SYNC_REMOTE_DIR}` : '', version: app.getVersion() }))
@@ -418,11 +423,16 @@ H('syncCheck', () => upload.check())
 H('dlList', () => store.downloads().map(d => ({ ...JSON.parse(d.meta || '{}'), path: d.path })))
 H('openFolder', p => shell.showItemInFolder(p))
 H('scan', () => jf.scan())
-H('discordConfig', () => ({ ...discordCfg(), ...discord.status() }))
+H('discordConfig', () => ({ ...discordCfg(), ...discord.status(), found: discord.found() }))
 H('discordSet', o => {
   if (o && 'enabled' in o) store.setKv('discordOn', !!o.enabled)
   if (o && 'appId' in o) { const id = String(o.appId || '').trim(); if (id && !require('./discord').APP_ID.test(id)) throw new Error('Die Application-ID besteht aus 17 bis 20 Ziffern'); store.setKv('discordAppId', id) }
-  discord.configure(discordCfg()); if (discordCfg().enabled) pushDiscord(); return { ...discordCfg(), ...discord.status() }
+  if (o && 'socket' in o) {                                                // '' = automatisch, sonst ein Socket oder ein Ordner mit Sockets
+    const p = String(o.socket || '').trim()
+    if (p) { if (!path.isAbsolute(p) || p.includes('\0')) throw new Error('Bitte einen vollständigen Pfad angeben'); if (!require('./discord').resolveTarget(p).length) throw new Error('An diesem Pfad gibt es keinen Discord-Socket') }
+    store.setKv('discordSocket', p)
+  }
+  discord.configure(discordCfg()); if (discordCfg().enabled) pushDiscord(); return { ...discordCfg(), ...discord.status(), found: discord.found() }
 })
 H('discordState', st => {                                                // Player meldet Titel, Zustand, Position
   const t = st && st.track ? { id: st.track.id, src: st.track.src, title: st.track.title, artist: st.track.artist, album: st.track.album, duration: st.track.duration, coverUrl: st.track.coverUrl } : null

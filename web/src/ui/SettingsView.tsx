@@ -1,6 +1,6 @@
 // Einstellungen als eigene Seite, in Bereiche gegliedert
 import { useEffect, useState } from 'react'
-import { api } from '../lib/api'
+import { api, type DiscordCfg } from '../lib/api'
 import { toast, reloadLib } from '../lib/store'
 import { usePlayer, setCrossfade, setAutoplay, setEq, setSleep, setSpeed, speed, EQ_FREQS, EQ_PRESETS } from '../lib/player'
 import { useTheme, setTheme, ACCENTS, LOOKS } from '../lib/theme'
@@ -23,16 +23,32 @@ function useKv<T>(k: string, d: T): [T, (v: T) => void] {
 
 const DISCORD_STATUS: Record<string, string> = { aus: 'Aus', suche: 'Sucht Discord', verbunden: 'Verbunden', fehler: 'Fehler', 'id-fehlt': 'Application-ID fehlt' }
 function DiscordPane() {
-  const [d, setD] = useState<{ enabled: boolean; appId: string; status: string; error: string; connected: boolean } | null>(null)
+  const [d, setD] = useState<DiscordCfg | null>(null)
   const [id, setId] = useState('')
-  const load = () => api.discordConfig().then(v => { setD(v); setId(x => x || v.appId) }).catch(() => {})
+  const [custom, setCustom] = useState(false)
+  const load = () => api.discordConfig().then(v => { setD(v); setId(x => x || v.appId); if (v.socket) setCustom(true) }).catch(() => {})
   useEffect(() => { load(); const t = setInterval(load, 2500); return () => clearInterval(t) }, [])
   if (!d) return null
-  const save = (o: { enabled?: boolean; appId?: string }) => api.discordSet(o).then(v => { setD(v); toast(o.enabled === false ? 'Discord-Status aus' : 'Gespeichert') }).catch(e => toast(e.message))
+  const save = (o: { enabled?: boolean; appId?: string; socket?: string }, msg = 'Gespeichert') => api.discordSet(o).then(v => { setD(v); toast(msg) }).catch(e => toast(e.message))
+  const auto = !d.socket
+  const mode = auto ? 'auto' : (d.found.some(f => f.path === d.socket) ? d.socket : 'eigen')
+  const pick = () => api.pickSocket().then(p => { if (p) save({ socket: p }) })
+  const status = d.connected ? `Verbunden mit ${d.target || 'Discord'}` : (DISCORD_STATUS[d.status] || d.status) + (d.error ? `: ${d.error}` : '')
   return <>
-    <Row l="Aktuellen Titel in Discord zeigen"><Sw on={d.enabled} set={b => save(id !== d.appId ? { enabled: b, appId: id } : { enabled: b })} label="Discord-Status" /></Row>
+    <Row l="Aktuellen Titel in Discord zeigen"><Sw on={d.enabled} set={b => save(id !== d.appId ? { enabled: b, appId: id } : { enabled: b }, b ? 'Discord-Status an' : 'Discord-Status aus')} label="Discord-Status" /></Row>
     <Row l="Application-ID"><input className="sel" aria-label="Application-ID" inputMode="numeric" placeholder="17 bis 20 Ziffern" value={id} onChange={e => setId(e.target.value.replace(/\D/g, '').slice(0, 20))} onBlur={() => { if (id !== d.appId) save({ appId: id }) }} onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} style={{ width: 240, userSelect: 'text' }} /></Row>
-    <Row l="Status"><Val>{DISCORD_STATUS[d.status] || d.status}{d.error ? `: ${d.error}` : ''}</Val></Row>
+    <Row l="Programm">
+      <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <select className="sel" aria-label="Discord-Programm" value={custom && mode === 'auto' ? 'eigen' : mode} onChange={e => { const v = e.target.value; if (v === 'auto') { setCustom(false); save({ socket: '' }) } else if (v === 'eigen') { setCustom(true) } else { setCustom(false); save({ socket: v }) } }}>
+          <option value="auto">Automatisch{d.found.length ? `: ${d.found.map(f => f.name).filter((n, i, a) => a.indexOf(n) === i).join(', ')}` : ' (nichts gefunden)'}</option>
+          {d.found.map(f => <option key={f.path} value={f.path}>{f.name}{d.found.filter(x => x.name === f.name).length > 1 ? ` (${f.path.split('/').pop()})` : ''}</option>)}
+          <option value="eigen">Eigener Pfad …</option>
+        </select>
+        {(custom || mode === 'eigen') && <button className="chip" onClick={pick}>Wählen</button>}
+      </span>
+    </Row>
+    {(custom || mode === 'eigen') && <Row l="Pfad"><Val>{d.socket || 'nicht gewählt'}</Val></Row>}
+    <Row l="Status"><Val>{status}</Val></Row>
   </>
 }
 

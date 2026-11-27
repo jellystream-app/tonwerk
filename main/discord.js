@@ -46,18 +46,60 @@ function buildActivity(t, playing, pos, dur, cover, now = Date.now()) {
   return a
 }
 
-// ---------- Verbindung ----------
-function candidates(extra) {
-  const x = process.env.XDG_RUNTIME_DIR
-  const dirs = [extra, process.env.TONWERK_DISCORD_IPC_DIR, x, x && path.join(x, 'app/com.discordapp.Discord'), x && path.join(x, 'app/com.discordapp.DiscordCanary'), x && path.join(x, 'snap.discord'), process.env.TMPDIR, process.env.TMP, process.env.TEMP, '/tmp']
+// ---------- Socket finden ----------
+// Discord-Clients legen ihren Socket je nach Programm und Installationsart an verschiedenen Orten ab:
+//  - Discord (normal, Canary, PTB): im Laufzeitordner
+//  - Flatpak (Discord, Vesktop, Vencord, WebCord, …): unter app/<Anwendungs-ID>/ oder in .flatpak/<Anwendungs-ID>/xdg-run/
+//  - Snap: unter snap.<name>/
+// Statt eine feste Liste zu pflegen, werden diese Orte durchsucht und alle Treffer geprüft. Gefunden wird, was tatsächlich ein hörender Socket ist.
+const NAME = /^discord-ipc-\d+$/
+const KNOWN = [['dev.vencord.Vesktop', 'Vesktop'], ['com.discordapp.Discord', 'Discord (Flatpak)'], ['com.discordapp.DiscordCanary', 'Discord Canary (Flatpak)'], ['io.github.spacingbat3.webcord', 'WebCord'], ['dev.vencord.Vencord', 'Vencord'], ['com.github.Vencord', 'Vencord'], ['app.legcord.Legcord', 'Legcord'], ['xyz.armcord.ArmCord', 'ArmCord']]
+const label = (p, runtime) => {
+  const rel = runtime && p.startsWith(runtime + '/') ? p.slice(runtime.length + 1) : p
+  for (const [id, n] of KNOWN) if (rel.includes(id)) return n
+  const m = /(?:app|\.flatpak)\/([A-Za-z0-9_.-]+)/.exec(rel) || /snap\.([A-Za-z0-9_-]+)/.exec(rel)
+  if (m) return m[1].split('.').pop()
+  return /^discord-ipc|^\/tmp\/discord-ipc/.test(rel) || rel.startsWith('discord-ipc') ? 'Discord' : path.basename(path.dirname(p)) || 'Discord'
+}
+function sockDir(d) {                       // alle discord-ipc-N-Sockets direkt in einem Ordner
   const out = []
-  for (const d of [...new Set(dirs.filter(Boolean))]) for (let n = 0; n < 10; n++) out.push(path.join(d, `discord-ipc-${n}`))
+  try { for (const n of fs.readdirSync(d)) if (NAME.test(n)) { const p = path.join(d, n); try { if (fs.statSync(p).isSocket()) out.push(p) } catch { /* verschwunden */ } } } catch { /* Ordner fehlt oder nicht lesbar */ }
   return out
 }
+function searchDirs(extra) {
+  // Wird ein Ordner ausdrücklich vorgegeben (Einstellung, Umgebungsvariable, Tests), wird NUR dieser durchsucht. So kann nichts versehentlich beim echten Discord landen.
+  const only = extra || process.env.TONWERK_DISCORD_IPC_DIR
+  if (only) return [only]
+  const x = process.env.XDG_RUNTIME_DIR || `/run/user/${typeof process.getuid === 'function' ? process.getuid() : 1000}`
+  const dirs = [extra, process.env.TONWERK_DISCORD_IPC_DIR, x, process.env.TMPDIR, process.env.TMP, process.env.TEMP, '/tmp']
+  // Unterordner des Laufzeitordners: Flatpak (app/*, .flatpak/*/xdg-run) und Snap (snap.*)
+  for (const sub of ['app', '.flatpak']) { try { for (const n of fs.readdirSync(path.join(x, sub))) dirs.push(sub === 'app' ? path.join(x, sub, n) : path.join(x, sub, n, 'xdg-run')) } catch { /* nicht vorhanden */ } }
+  try { for (const n of fs.readdirSync(x)) if (/^snap\./.test(n)) dirs.push(path.join(x, n)) } catch { /* nicht lesbar */ }
+  return [...new Set(dirs.filter(Boolean))]
+}
+// Liste aller gefundenen Sockets mit Anzeigename, einmaliger Pfad pro Socket-Datei (gleiche Datei über zwei Wege wird nur einmal gezählt)
+function discover(extra) {
+  const x = process.env.XDG_RUNTIME_DIR || `/run/user/${typeof process.getuid === 'function' ? process.getuid() : 1000}`
+  const seen = new Set(), out = []
+  for (const d of searchDirs(extra)) for (const p of sockDir(d)) {
+    let id; try { const st = fs.statSync(p); id = st.dev + ':' + st.ino } catch { continue }
+    if (seen.has(id)) continue; seen.add(id); out.push({ path: p, name: label(p, x) })
+  }
+  return out
+}
+// Wird eine Datei oder ein Ordner angegeben (Eingabe des Benutzers), gilt genau das. Sonst die automatische Suche.
+function resolveTarget(custom, extra) {
+  const c = String(custom || '').trim()
+  if (c) { try { const st = fs.statSync(c); if (st.isSocket()) return [{ path: c, name: label(c, '') }]; if (st.isDirectory()) { const l = sockDir(c); if (l.length) return l.map(p => ({ path: p, name: label(p, '') })) } } catch { /* ungültig */ } return [] }
+  return discover(extra)
+}
+const candidates = extra => discover(extra).map(x => x.path)   // für ältere Aufrufer und Tests
+
+// ---------- Verbindung ----------
 const frame = (op, obj) => { const j = Buffer.from(JSON.stringify(obj), 'utf8'); const h = Buffer.alloc(8); h.writeUInt32LE(op, 0); h.writeUInt32LE(j.length, 4); return Buffer.concat([h, j]) }
 
 function create({ log = () => {}, dir } = {}) {
-  let cfg = { enabled: false, appId: '' }
+  let cfg = { enabled: false, appId: '', socket: '' }, using = '', tried = []
   let sock = null, ready = false, status = 'aus', err = ''
   let retry = null, retryMs = 5000, want = null /* gewünschte Aktivität oder null */, sent = undefined, lastSend = 0, flushT = null, pauseT = null, closed = false
   const waiting = new Map()
@@ -77,11 +119,11 @@ function create({ log = () => {}, dir } = {}) {
   function connect() {
     if (closed || sock || !cfg.enabled || !APP_ID.test(cfg.appId)) return
     setStatus('suche')
-    const list = candidates(dir); let i = 0
+    const list = resolveTarget(cfg.socket, dir).map(x => x.path); let i = 0; tried = list.slice()
     const next = () => {
       if (closed || !cfg.enabled) return
-      if (i >= list.length) { setStatus('suche', 'Discord nicht gefunden'); return scheduleRetry(retryMs) }
-      const p = list[i++]
+      if (i >= list.length) { using = ''; setStatus('suche', cfg.socket ? 'Der angegebene Socket wurde nicht gefunden' : 'Discord nicht gefunden'); return scheduleRetry(retryMs) }
+      const p = list[i++]; using = p
       try { if (!fs.statSync(p).isSocket()) return next() } catch { return next() }
       const s = net.createConnection(p); let buf = Buffer.alloc(0), opened = false
       sock = s
@@ -141,8 +183,8 @@ function create({ log = () => {}, dir } = {}) {
   return {
     // Einstellungen übernehmen. Bei Änderung wird neu verbunden.
     configure(c) {
-      const next = { enabled: !!c.enabled, appId: String(c.appId || '').trim() }
-      const changed = next.enabled !== cfg.enabled || next.appId !== cfg.appId
+      const next = { enabled: !!c.enabled, appId: String(c.appId || '').trim(), socket: String(c.socket || '').trim() }
+      const changed = next.enabled !== cfg.enabled || next.appId !== cfg.appId || next.socket !== cfg.socket
       cfg = next
       if (!cfg.enabled) { reset(); if (ready && sock) { want = null; flush(true) } disconnect(); retryMs = 5000; return setStatus('aus') }
       if (!APP_ID.test(cfg.appId)) { reset(); disconnect(); return setStatus('id-fehlt') }
@@ -159,9 +201,10 @@ function create({ log = () => {}, dir } = {}) {
       set(buildActivity(track, true, pos, dur, cover))
     },
     clear() { want = null; clearTimeout(pauseT); if (ready && sock) flush(true) },
-    status: () => ({ status, error: err, connected: ready }),
+    status: () => ({ status, error: err, connected: ready, using: ready ? using : '', target: ready ? label(using, process.env.XDG_RUNTIME_DIR || '') : '' }),
+    found: () => discover(dir),
     close() { closed = true; reset(); if (ready && sock) { try { sock.write(frame(OP.FRAME, { cmd: 'SET_ACTIVITY', args: { pid: process.pid }, nonce: crypto.randomUUID() })) } catch { /* weg */ } } disconnect(); setStatus('aus') },
   }
 }
 
-module.exports = { create, buildActivity, fit, publicImage, sized, candidates, frame, OP, APP_ID }
+module.exports = { create, buildActivity, fit, publicImage, sized, candidates, discover, resolveTarget, label, searchDirs, frame, OP, APP_ID }

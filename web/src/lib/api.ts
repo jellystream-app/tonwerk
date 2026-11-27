@@ -1,4 +1,5 @@
 import type { PluginInfo, PluginStage, MarketEntry, SmartRule, ArtistYt, SpImport, Artist, Track, Library, Home, SearchRes, Album, Lyrics, DlState } from './types'
+export interface DiscordCfg { enabled: boolean; appId: string; socket: string; status: string; error: string; connected: boolean; using: string; target: string; found: { path: string; name: string }[] }
 const c = window.tw.call
 export const api = {
   cfg: () => c<{ jellyfin: boolean; musicDir: string; sync: boolean; syncBackend: string; syncTarget: string; version: string }>('cfg'),
@@ -48,8 +49,9 @@ export const api = {
   setupStorage: (mode: string, o?: { dir?: string; host?: string; key?: string }) => c<{ dir?: string }>('setupStorage', mode, o),
   pickFile: () => c<string>('pickFile'),
   pickDir: () => c<string>('pickDir'),
-  discordConfig: () => c<{ enabled: boolean; appId: string; status: string; error: string; connected: boolean }>('discordConfig'),
-  discordSet: (o: { enabled?: boolean; appId?: string }) => c<{ enabled: boolean; appId: string; status: string; error: string; connected: boolean }>('discordSet', o),
+  discordConfig: () => c<DiscordCfg>('discordConfig'),
+  discordSet: (o: { enabled?: boolean; appId?: string; socket?: string }) => c<DiscordCfg>('discordSet', o),
+  pickSocket: () => c<string>('pickSocket'),
   discordState: (st: { track: Track | null; playing: boolean; pos: number; dur: number }) => c('discordState', st),
   prefetch: (ids: string[]) => c('prefetch', ids),
   jfStart: (id: string) => c('jfStart', id),

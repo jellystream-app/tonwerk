@@ -32,6 +32,9 @@ function fakeDiscord(dir, { n = 0, reject = false, closeAfterHandshake = false }
   const file = path.join(dir, `discord-ipc-${n}`)
   return new Promise(res => srv.listen(file, () => res({ srv, log, conns, file, close: () => { conns.forEach(c => c.destroy()); srv.close() } })))
 }
+// Sicherheitsnetz: Alle Tests laufen mit einem leeren Laufzeitordner, nie mit dem echten. Ein Fehler in der Suche kann so nie ein echtes Discord erreichen.
+const SAFE = fs.mkdtempSync(path.join(os.tmpdir(), 'twsafe-')); process.env.XDG_RUNTIME_DIR = SAFE; process.env.TMPDIR = SAFE; process.env.TMP = SAFE; process.env.TEMP = SAFE
+process.on('exit', () => { try { fs.rmSync(SAFE, { recursive: true, force: true }) } catch { /* weg */ } })
 // Räumt nach jedem Test auf, auch bei Fehlschlag: sonst halten offene Sockets und Zeitgeber den Prozess am Leben
 function env(t, opts) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'twd-')); const made = []
@@ -107,7 +110,7 @@ test('Falsche Anwendungs-ID: Fehler wird gemeldet, kein Absturz', async t => {
 })
 
 test('Ungültige ID wird nicht benutzt, kein Discord vorhanden stürzt nicht ab', async t => {
-  const e = env(t); const dir = e.dir
+  const e = env(t); const dir = e.dir          // leerer Ordner: es gibt nirgends ein Discord
   const d = e.track(D.create({ dir })); d.configure({ enabled: true, appId: 'abc' }); assert.strictEqual(d.status().status, 'id-fehlt')
   d.configure({ enabled: true, appId: ID }); assert.ok(await until(() => d.status().status === 'suche')); assert.match(d.status().error, /nicht gefunden/)
   d.update({ track: T(), playing: true, pos: 0, dur: 100, cover: '' }); d.clear()
@@ -184,4 +187,59 @@ test('Fast gleiche Meldungen (Zeitrundung) gehen nicht doppelt raus, echte Sprü
   assert.strictEqual(n(), 1, 'Abweichung von 40 ms gegenüber dem erwarteten Verlauf wird nicht gesendet')
   d.update({ track: T(), playing: true, pos: played + 50, dur: 200, cover: IMG })
   assert.ok(await until(() => n() === 2, 6000), 'Sprung um 50 s wird gesendet')
+})
+
+// ---------- Socket-Suche ----------
+// Baut eine Laufzeitordner-Attrappe mit den Orten, an denen verschiedene Discord-Programme ihren Socket ablegen
+function runtime(t, layout) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'twr-')); const srvs = []
+  t.after(() => { for (const x of srvs) { try { x.close() } catch { /* zu */ } } fs.rmSync(root, { recursive: true, force: true }) })
+  const old = process.env.XDG_RUNTIME_DIR; process.env.XDG_RUNTIME_DIR = root; t.after(() => { if (old === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = old })
+  const oldT = process.env.TMPDIR; process.env.TMPDIR = path.join(root, 'leer'); t.after(() => { if (oldT === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = oldT })
+  return Promise.all(layout.map(rel => new Promise(res => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); const sv = net.createServer(s => s.on('error', () => {})); srvs.push(sv); sv.listen(p, () => res(p)) }))).then(paths => ({ root, paths }))
+}
+test('Socket-Suche: erkennt Vesktop (Flatpak), Discord, Snap und mehrere gleichzeitig', async t => {
+  const r = await runtime(t, ['.flatpak/dev.vencord.Vesktop/xdg-run/discord-ipc-0', 'app/com.discordapp.Discord/discord-ipc-0', 'snap.discord/discord-ipc-0', 'discord-ipc-1'])
+  const found = D.discover(); const names = found.map(x => x.name)
+  assert.strictEqual(found.length, 4, JSON.stringify(found)); assert.ok(names.includes('Vesktop')); assert.ok(names.includes('Discord (Flatpak)')); assert.ok(names.includes('discord')); assert.ok(names.includes('Discord'))
+})
+test('Socket-Suche: derselbe Socket über zwei Wege zählt nur einmal', async t => {
+  const r = await runtime(t, ['app/dev.vencord.Vesktop/discord-ipc-0'])
+  fs.mkdirSync(path.join(r.root, '.flatpak/dev.vencord.Vesktop'), { recursive: true })
+  try { fs.symlinkSync(path.join(r.root, 'app/dev.vencord.Vesktop'), path.join(r.root, '.flatpak/dev.vencord.Vesktop/xdg-run')) } catch { /* nicht möglich */ }
+  assert.strictEqual(D.discover().length, 1)
+})
+test('Socket-Suche: Datei, die kein Socket ist, und tote Einträge werden übergangen', async t => {
+  const r = await runtime(t, ['discord-ipc-3'])
+  fs.writeFileSync(path.join(r.root, 'discord-ipc-0'), 'x'); fs.mkdirSync(path.join(r.root, 'discord-ipc-2'))
+  const f = D.discover(); assert.strictEqual(f.length, 1); assert.ok(f[0].path.endsWith('discord-ipc-3'))
+})
+test('Socket-Suche: eigener Pfad (Socket oder Ordner) hat Vorrang, ungültiger liefert nichts', async t => {
+  const r = await runtime(t, ['discord-ipc-0', 'eigener/ordner/discord-ipc-5'])
+  assert.strictEqual(D.resolveTarget(path.join(r.root, 'eigener/ordner/discord-ipc-5')).length, 1)
+  assert.strictEqual(D.resolveTarget(path.join(r.root, 'eigener/ordner')).length, 1, 'Ordner mit Socket')
+  assert.strictEqual(D.resolveTarget('/gibt/es/nicht').length, 0); assert.strictEqual(D.resolveTarget(r.root + '/discord-ipc-0').length, 1)
+  assert.ok(D.resolveTarget('').length >= 1, 'leer = automatisch')
+})
+test('Verbindung über einen gewählten Pfad: genau dieser Socket wird benutzt', async t => {
+  const e = env(t); const a = e.track(await fakeDiscord(e.dir, { n: 0 })); const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'twd2-')); t.after(() => fs.rmSync(dir2, { recursive: true, force: true }))
+  const b = e.track(await fakeDiscord(dir2, { n: 7 })); const d = e.track(D.create({ dir: e.dir }))
+  d.configure({ enabled: true, appId: ID, socket: b.file }); assert.ok(await until(() => d.status().connected))
+  assert.ok(b.log.some(x => x.op === 0), 'gewählter Socket bekam den Handshake'); assert.strictEqual(a.log.length, 0, 'der andere blieb unberührt'); assert.strictEqual(d.status().using, b.file)
+})
+test('Mehrere Discords: schlägt der erste fehl, wird der nächste versucht', async t => {
+  const e = env(t); const dead = path.join(e.dir, 'discord-ipc-0'); fs.writeFileSync(dead, '')                       // kein Socket
+  const ok = e.track(await fakeDiscord(e.dir, { n: 1 })); const d = e.track(D.create({ dir: e.dir })); d.configure({ enabled: true, appId: ID })
+  assert.ok(await until(() => d.status().connected)); assert.ok(ok.log.some(x => x.op === 0))
+})
+
+test('Isolierung: mit angegebenem Ordner wird nie der echte Laufzeitordner durchsucht', async t => {
+  const real = fs.mkdtempSync(path.join(os.tmpdir(), 'twreal-')); t.after(() => fs.rmSync(real, { recursive: true, force: true }))
+  const old = process.env.XDG_RUNTIME_DIR; process.env.XDG_RUNTIME_DIR = real; t.after(() => { process.env.XDG_RUNTIME_DIR = old })
+  const f = await fakeDiscord(real, { n: 0 }); t.after(() => f.close())          // ein "echtes" Discord im Laufzeitordner
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'twempty-')); t.after(() => fs.rmSync(empty, { recursive: true, force: true }))
+  assert.strictEqual(D.discover(empty).length, 0, 'bei angegebenem Ordner wird nur dieser durchsucht')
+  const d = D.create({ dir: empty }); t.after(() => d.close()); d.configure({ enabled: true, appId: ID }); await wait(600)
+  assert.strictEqual(f.log.length, 0, 'das Discord im Laufzeitordner hat nichts erhalten'); assert.strictEqual(d.status().connected, false)
+  assert.ok(D.discover().length >= 1, 'ohne Vorgabe wird der Laufzeitordner durchsucht')
 })
