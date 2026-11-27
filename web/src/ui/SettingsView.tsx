@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { api, type DiscordCfg } from '../lib/api'
 import { toast, reloadLib } from '../lib/store'
+import { useAutoUpdate } from './UpdateBanner'
 import { usePlayer, setCrossfade, setAutoplay, setEq, setSleep, setSpeed, speed, EQ_FREQS, EQ_PRESETS } from '../lib/player'
 import { useTheme, setTheme, ACCENTS, LOOKS } from '../lib/theme'
 
@@ -57,19 +58,23 @@ function SystemPane({ version, tray, setTray }: { version?: string; tray: boolea
   const [busy, setBusy] = useState(false)
   const [rep, setRep] = useState('')
   const [auto, setAuto] = useKv('updateCheck', true)
+  const au = useAutoUpdate()
   const check = (force: boolean) => { setBusy(true); api.updateCheck(force).then(setUpd).catch(e => setUpd({ state: 'error', latest: '', url: '', error: e.message })).finally(() => setBusy(false)) }
   useEffect(() => { if (auto) check(false) }, [auto]) // eslint-disable-line react-hooks/exhaustive-deps
   const say = !upd ? '' : upd.state === 'new' ? `Version ${upd.latest} ist verfügbar` : upd.state === 'current' ? 'Aktuell' : upd.state === 'none' ? 'Keine Veröffentlichung gefunden' : upd.error
+  const aSay = !au ? '' : au.state === 'checking' ? 'Prüfe …' : au.state === 'downloading' ? `Lade ${au.latest} (${au.percent} %)` : au.state === 'ready' ? `Version ${au.latest} ist heruntergeladen` : au.state === 'current' ? 'Aktuell' : au.state === 'offline' ? au.error : au.state === 'error' ? au.error : ''
   const make = () => api.diagnose().then(setRep).catch(e => toast(e.message))
   return <>
     <Row l="Beim Schließen in den Tray minimieren"><Sw on={tray} set={setTray} label="Tray" /></Row>
     <Row l="Version"><Val>{version}</Val></Row>
-    <Row l="Beim Start nach Updates suchen"><Sw on={auto} set={setAuto} label="Nach Updates suchen" /></Row>
+    <Row l="Automatisch nach Updates suchen"><Sw on={auto} set={setAuto} label="Automatisch nach Updates suchen" /></Row>
     <Row l="Updates"><span style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-      <Val>{busy ? 'Prüfe …' : say}</Val>
-      {upd?.state === 'new' && <button className="chip on" onClick={() => api.openRelease(upd.url)}>Öffnen</button>}
-      <button className="chip" disabled={busy} onClick={() => check(true)}>Jetzt prüfen</button>
+      <Val>{au && au.state !== 'disabled' ? aSay : busy ? 'Prüfe …' : say}</Val>
+      {au?.state === 'ready' && <button className="chip on" style={{ borderRadius: 8 }} onClick={() => api.autoUpdateInstall().catch(e => toast(e.message))}>Jetzt neu starten und installieren</button>}
+      {au && au.state === 'disabled' && upd?.state === 'new' && <button className="chip on" style={{ borderRadius: 8 }} onClick={() => api.openRelease(upd.url)}>Öffnen</button>}
+      <button className="chip" style={{ borderRadius: 8 }} disabled={busy || au?.state === 'checking' || au?.state === 'downloading' || au?.state === 'ready'} onClick={() => { if (au && au.state !== 'disabled') { setBusy(true); api.autoUpdateCheck().catch(e => toast(e.message)).finally(() => setBusy(false)) } else check(true) }}>Jetzt nach Updates suchen</button>
     </span></Row>
+    {au?.state === 'disabled' && <Row l=""><Val>{au.note}</Val></Row>}
     <Row l="Diagnose"><span style={{ display: 'flex', gap: 12 }}>
       <button className="chip" onClick={make}>Erstellen</button>
       {rep && <button className="chip on" onClick={() => api.diagnoseCopy(rep).then(() => toast('Diagnose kopiert'))}>Kopieren</button>}

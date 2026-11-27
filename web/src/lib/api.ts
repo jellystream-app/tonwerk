@@ -57,6 +57,9 @@ export const api = {
   diagnoseCopy: (t: string) => c('diagnoseCopy', t),
   updateCheck: (force?: boolean) => c<{ state: 'new' | 'current' | 'none' | 'error'; latest: string; url: string; error: string }>('updateCheck', !!force),
   openRelease: (url: string) => c('openRelease', url),
+  autoUpdateState: () => c<AutoUpdate>('autoUpdateState'),
+  autoUpdateCheck: () => c<AutoUpdate>('autoUpdateCheck'),
+  autoUpdateInstall: () => c<boolean>('autoUpdateInstall'),
   prefetch: (ids: string[]) => c('prefetch', ids),
   jfStart: (id: string) => c('jfStart', id),
   favs: () => c<string[]>('favs'),
@@ -87,3 +90,5 @@ export const coverUrl = (t: { cover: string; coverUrl?: string }, w = 128) => {
 }
 export const fmt = (s: number) => { s = Math.max(0, Math.round(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 export type { Album }
+
+export type AutoUpdate = { state: 'disabled' | 'idle' | 'checking' | 'downloading' | 'ready' | 'current' | 'offline' | 'error'; current: string; latest: string; percent: number; error: string; note: string }

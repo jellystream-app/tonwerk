@@ -331,6 +331,17 @@ H('updateCheck', async force => {
   return r
 })
 H('openRelease', url => { const u = require('./updates').releaseUrl(url) || require('./updates').FALLBACK_PAGE; shell.openExternal(u); return true })
+// Autoupdate (electron-updater): nur im gepackten AppImage, sonst Hinweis statt Fehler
+const autoUpd = require('./autoupdate').create({
+  updater: (() => { if (!app.isPackaged || !process.env.APPIMAGE) return null; try { return require('electron-updater').autoUpdater } catch { return null } })(),
+  version: app.getVersion(), packaged: app.isPackaged, appimage: !!process.env.APPIMAGE,
+  send: st => { if (win && !win.isDestroyed()) win.webContents.send('autoupdate', st) },
+  enabled: () => store.kv('updateCheck', true) !== false,
+  log: m => console.log('[autoupdate]', m),
+})
+H('autoUpdateState', () => autoUpd.state())
+H('autoUpdateCheck', () => autoUpd.check(true))
+H('autoUpdateInstall', () => { quitting = true; const ok = autoUpd.install(); if (!ok) quitting = false; return ok })
 H('fullscreen', on => { win.setFullScreen(!!on); return win.isFullScreen() })
 H('cfg', () => ({ jellyfin: jf.enabled(), musicDir: cfg.MUSIC_DIR, sync: upload.configured(), syncBackend: cfg.SYNC_BACKEND === 'pct' ? 'ssh' : cfg.SYNC_BACKEND, syncTarget: cfg.SYNC_BACKEND === 'dir' ? cfg.SYNC_DIR : (cfg.SYNC_BACKEND === 'pct' || cfg.SYNC_BACKEND === 'ssh') ? `${cfg.SYNC_HOST}:${cfg.SYNC_REMOTE_DIR}` : '', version: app.getVersion() }))
 H('profile', async () => {
@@ -499,6 +510,7 @@ app.whenReady().then(() => {
   setTimeout(() => yt.warm(), 3000)
   plugins.startAll()
   discord.configure(discordCfg())
+  autoUpd.start()
 })
-app.on('before-quit', () => { plugins.stopAll(); discord.close() })
+app.on('before-quit', () => { autoUpd.stop(); plugins.stopAll(); discord.close() })
 app.on('window-all-closed', () => {})

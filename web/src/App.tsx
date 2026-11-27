@@ -5,6 +5,7 @@ import { usePlayer, useTime, current, toggle, next, previous, seek, setVolume, t
 import { bindToast, bindLib, initDl, useDl } from './lib/store'
 import { loadTheme, setDynamicFrom } from './lib/theme'
 import { coverUrl } from './lib/api'
+import UpdateBanner from './ui/UpdateBanner'
 import { Cov, CtxMenu, ArtistName, setNavigator, multiMode } from './ui/bits'
 import { Play, Pause, Next, Prev, Shuffle, Repeat, Home as HomeI, Search as SearchI, Library as LibI, Heart, Down, Queue, Mic, Vol, Mute, Gear, X, Back, Fwd, Panel } from './ui/Icons'
 import {
@@ -228,6 +229,7 @@ export default function App() {
       <CtxMenu />
       {pal && <Suspense fallback={null}><Palette lib={lib} go={go} close={() => setPal(false)} openSettings={() => go({ k: 'settings' })} openFs={() => current() && setFs(true)} /></Suspense>}
       {fs && <Suspense fallback={null}><FullscreenPlayer onClose={() => setFs(false)} onArtist={name => { const a = lib?.artists.find(x => x.name.toLowerCase() === name.toLowerCase()); if (a) go({ k: 'artist', a }); else go({ k: 'search', q: name }) }} /></Suspense>}
+      <UpdateBanner />
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </div>
   )
