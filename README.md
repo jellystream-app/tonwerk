@@ -34,6 +34,21 @@ AppImage bauen: `npm run dist` (Ergebnis in `dist/`).
 
 Beim ersten Start führt ein Assistent durch drei Schritte: Server, Anmeldung, Speicherziel. Das Passwort wird nicht gespeichert, nur der Zugriffsschlüssel von Jellyfin.
 
+## Release und Autoupdate
+
+Die AppImage-Version prüft 10 Sekunden nach dem Start und danach alle 4 Stunden bei den GitHub-Releases von `jellystream-app/tonwerk`, ob es eine neuere Version gibt (abschaltbar unter Einstellungen → System). Eine neue Version lädt sie im Hintergrund. Installiert wird erst, wenn du im Hinweis „Jetzt neu starten und installieren“ wählst. Das Update ersetzt die AppImage-Datei, sie muss also beschreibbar sein. Aus dem Quellcode (`npm start`) ist der Autoupdate aus.
+
+Neue Version veröffentlichen:
+
+```
+npm test
+npm version 0.2.0 --no-git-tag-version      # Version ohne "v"
+npm run dist                                    # dist/Tonwerk-0.2.0.AppImage + dist/latest-linux.yml
+git commit -am "Version 0.2.0" && git push origin HEAD:main
+```
+
+Dann auf GitHub ein Release mit Tag `v0.2.0` (nicht Entwurf, nicht Vorabversion) auf diesem Commit anlegen und genau diese zwei Dateien hochladen: `Tonwerk-0.2.0.AppImage` und `latest-linux.yml`. Ohne `latest-linux.yml` findet der Updater nichts. Die Version im Tag muss zur Version in `package.json` passen.
+
 ## Downloads
 
 Tonwerk kann YouTube-Titel herunterladen (nur Audio, mit `yt-dlp`), mit Tags und Cover versehen und in deine Bibliothek legen. Speicherziele:

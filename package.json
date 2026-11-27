@@ -1,7 +1,7 @@
 {
   "name": "tonwerk",
   "productName": "Tonwerk",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Tonwerk – Desktop-Musikplayer (Jellyfin + YouTube Music)",
   "main": "main/index.js",
   "author": "Jason",
@@ -10,7 +10,7 @@
     "web:build": "npm --prefix web run build",
     "start": "electron .",
     "dev": "electron .",
-    "dist": "npm run web:build && electron-builder --linux AppImage",
+    "dist": "npm run web:build && electron-builder --linux AppImage --publish never",
     "test": "node --test \"tests/*.test.js\""
   },
   "devDependencies": {
