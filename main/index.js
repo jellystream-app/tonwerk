@@ -15,6 +15,9 @@ app.commandLine.appendSwitch('enable-features', 'MediaSessionService,HardwareMed
 
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0) }
 
+// macOS: Programme aus dem Dock/Finder bekommen nur einen minimalen PATH, Homebrew-Werkzeuge (yt-dlp, ffmpeg, python3) müssen ergänzt werden
+if (process.platform === 'darwin') process.env.PATH = [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).join(':')
+
 const cfg = require('./config')
 const store = require('./store')
 const jf = require('./jellyfin')
@@ -66,6 +69,13 @@ function createTray() {
 }
 
 app.on('second-instance', () => { if (win) { win.show(); win.focus() } })
+// macOS: Klick aufs Dock-Symbol öffnet das versteckte Fenster wieder; Standardmenü für Cmd+Q, Cmd+W, Kopieren/Einfügen
+app.on('activate', () => { if (win) { win.show(); win.focus() } })
+function macMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
+  ]))
+}
 app.on('before-quit', () => { quitting = true })
 
 // ---------- Protokoll tw:// ----------
@@ -504,6 +514,7 @@ dl.onChange((tid, s) => {
 
 app.whenReady().then(() => {
   registerProtocol(); loadLib().then(() => loadYtLikes())
+  if (process.platform === 'darwin') macMenu()
   createWindow(); createTray()
   setTimeout(() => dl.resumePending(), 4000)
   setTimeout(() => spImp().resume(), 8000)

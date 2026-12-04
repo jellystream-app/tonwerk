@@ -1,0 +1,26 @@
+name: mac
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm --prefix web ci
+      # lokaler Electron-Pfad gilt nur für den Linux-PC; auf dem Runner lädt electron-builder Electron je Architektur
+      - run: node -e "const f='package.json',d=require('./'+f);delete d.build.electronDist;require('fs').writeFileSync(f,JSON.stringify(d,null,2))"
+      - run: npm run web:build
+      - run: npx electron-builder --mac dmg --arm64 --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - run: ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tonwerk-mac-dmg
+          path: dist/*.dmg
